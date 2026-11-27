@@ -3,7 +3,7 @@ import * as Location from 'expo-location';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import MapView, { Circle as MapCircle, type Region } from 'react-native-maps';
+import { FamilyMap, type FamilyMapRef, type RegionInfo } from '@/components/FamilyMap';
 import { Avatar, Button, Card, Chip, Divider, Field, SectionTitle, type IconName } from '@/components/ui';
 import { distance } from '@/lib/format';
 import { errorMessage, supabase } from '@/lib/supabase';
@@ -21,7 +21,7 @@ export default function PlaceEditor() {
   const { session } = useAuth();
   const { circle, places, members } = useFamily();
   const existing = places.find((p) => p.id === id);
-  const map = useRef<MapView>(null);
+  const map = useRef<FamilyMapRef>(null);
 
   const [name, setName] = useState(existing?.name ?? '');
   const [icon, setIcon] = useState<string>(existing?.icon ?? 'home');
@@ -47,7 +47,7 @@ export default function PlaceEditor() {
       }
       if (lat != null && lng != null) {
         setCenter({ latitude: lat, longitude: lng });
-        map.current?.animateToRegion({ latitude: lat, longitude: lng, latitudeDelta: 0.008, longitudeDelta: 0.008 }, 1);
+        map.current?.focus({ lat, lng }, 16);
         setHaveCenter(true);
       }
     })();
@@ -64,14 +64,16 @@ export default function PlaceEditor() {
       .then(({ data }) => setPrefs(Object.fromEntries(((data ?? []) as AlertPref[]).map((p) => [p.subject_id, p]))));
   }, [id, isNew, session]);
 
-  const onRegion = async (r: Region) => {
-    setCenter({ latitude: r.latitude, longitude: r.longitude });
+  const onMoving = (r: RegionInfo) => setCenter({ latitude: r.lat, longitude: r.lng });
+
+  const onRegion = async (r: RegionInfo) => {
+    setCenter({ latitude: r.lat, longitude: r.lng });
     // zoomed out to country level = no real spot chosen yet
-    const precise = r.latitudeDelta < 0.5;
+    const precise = r.zoom >= 11;
     setHaveCenter(precise);
     if (!precise) return;
     try {
-      const [g] = await Location.reverseGeocodeAsync({ latitude: r.latitude, longitude: r.longitude });
+      const [g] = await Location.reverseGeocodeAsync({ latitude: r.lat, longitude: r.lng });
       if (g) setAddress([g.streetNumber, g.street].filter(Boolean).join(' ') || g.name || g.city || '');
     } catch {
       // geocoding is best-effort
@@ -83,7 +85,7 @@ export default function PlaceEditor() {
     try {
       const [hit] = await Location.geocodeAsync(search.trim());
       if (!hit) return Alert.alert('Address not found', 'Try a fuller address, or move the map to the spot.');
-      map.current?.animateToRegion({ latitude: hit.latitude, longitude: hit.longitude, latitudeDelta: 0.006, longitudeDelta: 0.006 }, 500);
+      map.current?.focus({ lat: hit.latitude, lng: hit.longitude }, 16);
     } catch (e) {
       Alert.alert('Search failed', errorMessage(e));
     }
@@ -141,20 +143,15 @@ export default function PlaceEditor() {
       <Stack.Screen options={{ title: isNew ? 'New place' : existing?.name ?? 'Place' }} />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
         <View style={{ height: 300 }}>
-          <MapView
+          <FamilyMap
             ref={map}
             style={StyleSheet.absoluteFill}
-            initialRegion={{
-              latitude: center.latitude || 39.5,
-              longitude: center.longitude || -98.35,
-              latitudeDelta: existing ? 0.008 : 30,
-              longitudeDelta: existing ? 0.008 : 30,
-            }}
-            onRegionChangeComplete={onRegion}
-            showsUserLocation
-          >
-            <MapCircle center={center} radius={radius} strokeColor="rgba(79,70,229,0.8)" fillColor="rgba(79,70,229,0.18)" strokeWidth={2} />
-          </MapView>
+            showUser
+            initial={existing ? { lat: existing.lat, lng: existing.lng, zoom: 16 } : undefined}
+            places={[{ id: 'editing', lat: center.latitude, lng: center.longitude, radius }]}
+            onRegionChanging={onMoving}
+            onRegionChanged={onRegion}
+          />
           <View pointerEvents="none" style={styles.centerPin}>
             <Ionicons name="location" size={40} color={c.primary} />
           </View>

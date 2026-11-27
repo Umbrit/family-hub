@@ -209,6 +209,22 @@ select ping_member(t_id('Mom'));
 select t_eq('ping reaches Mom', t_notes('Mom', 'ping'), array['Tap to check in and share where you are.']);
 select t_clear();
 
+-- ---------------------------------------------------------------- 9b. highway, sparse + out-of-phase fixes
+-- Mom & Ava on the highway at ~30 m/s; each phone reports every 30 s, 15 s apart.
+-- Raw fixes are ~450 m apart, interpolation must still see them as one car.
+select t_clear();
+select t_drive('Mom', 40.0300, -75.0000, 40.0000, -74.9700, 2400, 6, 30);   -- School -> Shop
+select t_drive('Ava', 40.0300, -75.0000, 40.0000, -74.9700, 2385, 6, 30);
+select t_flush();
+select t_eq('highway co-travel detected', (select count(*)::int from notifications
+  where user_id = t_id('Dad') and body = 'Ava & Mom arrived at Shop together'), 1);
+select t_eq('Mom not told about Ava on highway', (select count(*)::int from notifications
+  where user_id = t_id('Mom') and kind = 'place'), 0);
+-- and two separate cars 15 km apart are NOT together
+select t_eq('far-apart drivers are not companions', (select travelled_together(t_id('Mom'), t_id('Ben'),
+  now() - interval '3 hours', now())), false);
+select t_clear();
+
 -- ---------------------------------------------------------------- 10. row level security
 reset role;
 set role authenticated;

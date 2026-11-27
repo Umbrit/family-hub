@@ -34,54 +34,62 @@ Dad at home + Mom drives home alone → Dad is notified. This is covered by auto
 
 ## Architecture
 
-- **App**: Expo SDK 58, React Native 0.88, Expo Router, TypeScript. `src/app` (screens), `src/lib` (location task, push, formatting), `src/state` (auth + circle state with realtime).
-- **Backend**: Supabase (Postgres, Auth, Realtime, `pg_cron`, `pg_net`). All logic is in one migration: `supabase/migrations/20261127000000_family_hub.sql`. There are no servers to run; it fits Supabase's free tier.
-- **Push**: Expo Push Service, sent directly from Postgres via `pg_net`.
-- **Maps**: Apple Maps on iOS (no key), Google Maps on Android (free key).
+- **App**: Expo SDK 58, React Native 0.88, Expo Router, TypeScript. `src/app` (screens), `src/lib` (location task, alerts, formatting), `src/state` (auth + circle state with realtime).
+- **Backend**: Supabase free tier (Postgres, Auth, Realtime, `pg_cron`, `pg_net`). All logic is in one SQL file: `supabase/migrations/20261127000000_family_hub.sql`. No servers to run.
+- **Maps**: MapLibre + [OpenFreeMap](https://openfreemap.org) (OpenStreetMap data). No API key, no account, no card.
+- **Alerts**: on Android the always-on location service checks for new family alerts every ~30 s and shows them as normal notifications, so **no Firebase or Expo account is needed**. If you later configure Expo push (`EAS_PROJECT_ID` + FCM), real push takes over automatically.
 
-## Setup (about 20 minutes)
+## Completely free setup (Android APK)
 
-### 1. Backend: Supabase (free)
-1. Create a project at <https://supabase.com>.
-2. **SQL Editor → New query**, paste the whole of `supabase/migrations/20261127000000_family_hub.sql`, and run it.
-   (Or with the CLI: `npx supabase init && npx supabase link --project-ref <ref> && npx supabase db push`.)
-3. **Authentication → URL Configuration → Redirect URLs**: add `familyhub://**` (used by sign-up confirmation and password-reset links).
-4. **Project Settings → API**: copy the Project URL and the `anon` public key.
+Costs nothing and needs no credit card anywhere.
 
-### 2. App config
+### 1. Create your family's server (≈10 min, once)
+1. Sign up at <https://supabase.com> (free, no card) → **New project**. Pick a region near you and save the database password somewhere.
+2. Open **SQL Editor → New query**, paste the **entire** contents of `supabase/migrations/20261127000000_family_hub.sql`, click **Run**. It should say *Success*.
+3. **Authentication → Sign In / Providers → Email**: turn **off** "Confirm email" and save.
+   (Supabase's free built-in email only reaches your own team's addresses, so with confirmation on, family members couldn't finish signing up.)
+4. **Project Settings → API**: you'll need the **Project URL** and the **anon public** key (or **publishable** key).
+
+### 2. Install the app
+1. Copy `family-hub.apk` to your Android phone (USB, Google Drive, email to yourself…), then open it.
+2. Android asks to allow installing from that app ("Install unknown apps"). Allow it. If Play Protect warns that it doesn't recognise the developer, tap **More details → Install anyway**. That is expected for any app not from the Play Store.
+3. Open Family Hub → **Enter server details** → paste the Project URL and anon key → **Connect**.
+4. Create your account → **Create a new circle** → allow location **"Allow all the time"** and notifications.
+5. On phones with aggressive battery savers (Samsung, Xiaomi, OnePlus…): **Settings → Apps → Family Hub → Battery → Unrestricted**. Otherwise the phone may stop location sharing in the background.
+
+### 3. Add your family
+In the app: **Map → Invite family** (or More → Circle) → **Share invite**. The message contains the circle code and a **setup code**.
+Each family member installs the same APK, copies the message, opens the app and taps **Paste setup code**, then creates an account and joins with the circle code.
+
+### Updating the app later
+Updates must be signed with the same key. The key is in `credentials/` (not in git). **Back that folder up.** If it's lost, everyone has to uninstall and reinstall.
+
+### Building the APK yourself
+Requires JDK 17+, the Android SDK (platform 37, build-tools 37, NDK 27.1) and Node 20+.
 ```bash
-cp .env.example .env    # fill in EXPO_PUBLIC_SUPABASE_URL / EXPO_PUBLIC_SUPABASE_ANON_KEY
 npm install
-npx eas-cli@latest login
-npx eas-cli@latest init  # creates the EAS project; put the projectId in EAS_PROJECT_ID (.env)
+npx expo prebuild --platform android --clean
+cd android && ./gradlew assembleRelease \
+  $(grep -v '^#' ../credentials/keystore.properties | sed 's/^/-P/') \
+  -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+# → android/app/build/outputs/apk/release/app-release.apk
 ```
-- **Android maps key**: Google Cloud Console → enable *Maps SDK for Android* → create an API key → `GOOGLE_MAPS_API_KEY`. The free tier covers mobile map loads.
-- Change `IOS_BUNDLE_ID` / `ANDROID_PACKAGE` to your own reverse-domain ID before publishing.
-- Store the same variables in EAS (`npx eas-cli@latest env:create`) for cloud builds.
+To bake the server into the APK (so nobody has to enter it), create `.env` with `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` before building.
 
-### 3. Run on your phone
-Background location and push notifications need a **development build**. Expo Go doesn't support them.
-```bash
-npx eas-cli@latest build --profile development --platform android   # or ios
-npx expo start --dev-client
-```
-Push notifications on Android need FCM credentials (`npx eas-cli@latest credentials`, see Expo's "Push notifications setup" guide). iOS push credentials are generated automatically by EAS.
+### Password reset emails
+Supabase's built-in mailer only delivers to your own Supabase team's addresses. For "Forgot password" to work for everyone, add a free SMTP provider (e.g. Brevo or Resend free tier) under **Authentication → Emails → SMTP Settings**, and add `familyhub://**` under **Authentication → URL Configuration → Redirect URLs**. Until then, a family admin can reset a password in the Supabase dashboard (**Authentication → Users**).
 
-### 4. Ship
-```bash
-npx eas-cli@latest build --profile production --platform all
-npx eas-cli@latest submit --platform ios      # needs Apple Developer account ($99/yr)
-npx eas-cli@latest submit --platform android  # needs Google Play account ($25 once)
-```
-Store review notes:
-- **Google Play** requires a *background location* declaration and a short video showing the feature. Use: "Family Hub shares the user's location with family members they invite, including arrival/departure alerts while the app is closed."
-- **Apple** requires a privacy policy URL (`PRIVACY.md` is a template; host it and set `EXPO_PUBLIC_PRIVACY_URL`) and supports in-app account deletion (Settings → Delete account ✅).
+### Free-tier limits (plenty for a family)
+Supabase free: 500 MB database, 50k monthly users, 5 GB bandwidth/month. Location history is kept 30 days and drives 90 days, so a family of 6 uses roughly 50–100 MB. Free projects pause after 7 days with **no** activity. A family app reports location constantly, so it stays awake.
+
+## Optional: iPhone / app stores (not free)
+iPhones can't install APKs. iOS needs the App Store or TestFlight (Apple Developer Program, $99/year). Play Store publishing is a one-time $25. For those, use EAS Build: `npx eas-cli@latest build --profile production`. Background location store-review notes: see PRIVACY.md and the Google Play "background location" declaration.
 
 ## Tests
 ```bash
 npm run typecheck
 npx expo lint
-npm run test:backend   # needs a local PostgreSQL; runs the real migration + 47 family-scenario checks
+npm run test:backend   # needs a local PostgreSQL; runs the real migration + 50 family-scenario checks
 ```
 
 ## Tunables

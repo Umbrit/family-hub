@@ -12,8 +12,8 @@ import {
   Text,
   View,
 } from 'react-native';
-import MapView, { Circle as MapCircle, Marker, type Region } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { FamilyMap, MapMarker, type FamilyMapRef } from '@/components/FamilyMap';
 import { MemberMarker } from '@/components/MemberMarker';
 import { CheckInModal, SosModal } from '@/components/SafetySheets';
 import { Avatar, BatteryBadge, type IconName } from '@/components/ui';
@@ -29,7 +29,7 @@ export default function MapScreen() {
   const insets = useSafeAreaInsets();
   const { session } = useAuth();
   const { circle, circles, members, places, selectCircle } = useFamily();
-  const map = useRef<MapView>(null);
+  const map = useRef<FamilyMapRef>(null);
   const params = useLocalSearchParams<{ checkin?: string }>();
   const [expanded, setExpanded] = useState(false);
   const [sos, setSos] = useState(false);
@@ -71,16 +71,8 @@ export default function MapScreen() {
   const located = useMemo(() => members.filter((m) => m.location && !m.sharing_paused), [members]);
 
   const fitAll = useCallback(() => {
-    const coords = located.map((m) => ({ latitude: m.location!.lat, longitude: m.location!.lng }));
-    if (coords.length === 0) return;
-    if (coords.length === 1) {
-      map.current?.animateToRegion({ ...coords[0], latitudeDelta: 0.02, longitudeDelta: 0.02 }, 400);
-      return;
-    }
-    map.current?.fitToCoordinates(coords, {
-      edgePadding: { top: 140, right: 60, bottom: expanded ? 420 : 260, left: 60 },
-      animated: true,
-    });
+    const coords = located.map((m) => ({ lat: m.location!.lat, lng: m.location!.lng }));
+    map.current?.fit(coords, { top: 140, right: 80, bottom: expanded ? 440 : 270, left: 60 });
   }, [located, expanded]);
 
   useEffect(() => {
@@ -91,8 +83,7 @@ export default function MapScreen() {
   }, [located.length, fitAll]);
 
   const focus = (lat: number, lng: number) => {
-    const region: Region = { latitude: lat, longitude: lng, latitudeDelta: 0.012, longitudeDelta: 0.012 };
-    map.current?.animateToRegion(region, 450);
+    map.current?.focus({ lat, lng }, 15);
   };
 
   const recenterMe = async () => {
@@ -129,37 +120,13 @@ export default function MapScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <MapView
-        ref={map}
-        style={StyleSheet.absoluteFill}
-        showsUserLocation
-        showsMyLocationButton={false}
-        showsCompass={false}
-        toolbarEnabled={false}
-        initialRegion={{ latitude: 39.5, longitude: -98.35, latitudeDelta: 40, longitudeDelta: 40 }}
-      >
+      <FamilyMap ref={map} style={StyleSheet.absoluteFill} showUser places={places}>
         {places.map((p) => (
-          <MapCircle
-            key={`c-${p.id}`}
-            center={{ latitude: p.lat, longitude: p.lng }}
-            radius={p.radius}
-            strokeColor="rgba(79,70,229,0.6)"
-            fillColor="rgba(79,70,229,0.12)"
-            strokeWidth={2}
-          />
-        ))}
-        {places.map((p) => (
-          <Marker
-            key={`p-${p.id}`}
-            coordinate={{ latitude: p.lat, longitude: p.lng }}
-            anchor={{ x: 0.5, y: 0.5 }}
-            tracksViewChanges={false}
-            onPress={() => router.push({ pathname: '/place/[id]', params: { id: p.id } })}
-          >
-            <View style={styles.placePin}>
+          <MapMarker key={`p-${p.id}`} coord={{ lat: p.lat, lng: p.lng }}>
+            <Pressable onPress={() => router.push({ pathname: '/place/[id]', params: { id: p.id } })} style={styles.placePin}>
               <Ionicons name={p.icon as IconName} size={14} color="#fff" />
-            </View>
-          </Marker>
+            </Pressable>
+          </MapMarker>
         ))}
         {located.map((m) => (
           <MemberMarker
@@ -169,7 +136,7 @@ export default function MapScreen() {
             onPress={() => router.push({ pathname: '/member/[id]', params: { id: m.id } })}
           />
         ))}
-      </MapView>
+      </FamilyMap>
 
       {/* top bar */}
       <View style={[styles.top, { top: insets.top + 8 }]}>

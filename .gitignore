@@ -42,3 +42,7 @@ yarn-error.*
 
 # secrets
 .env
+
+# release signing key (keep a backup! needed to publish updates)
+/credentials/
+/android

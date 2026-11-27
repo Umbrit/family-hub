@@ -2,7 +2,7 @@ import * as Haptics from 'expo-haptics';
 import { useState } from 'react';
 import { Alert, ScrollView, Share, Text, View } from 'react-native';
 import { Avatar, Button, Card, Divider, Field, Row, SectionTitle } from '@/components/ui';
-import { errorMessage, supabase } from '@/lib/supabase';
+import { errorMessage, isBaked, makeSetupCode, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
 import type { Circle } from '@/lib/types';
 import { useAuth } from '@/state/auth';
@@ -21,8 +21,19 @@ export default function CircleScreen() {
 
   const invite = () => {
     Haptics.selectionAsync().catch(() => undefined);
+    const setup = isBaked ? null : makeSetupCode();
     Share.share({
-      message: `Join our family circle "${circle.name}" on Family Hub! Download the app and enter code ${circle.invite_code}`,
+      message: [
+        `Join our family circle "${circle.name}" on Family Hub!`,
+        '',
+        '1. Install the Family Hub app.',
+        setup ? '2. Copy this whole message, open the app and tap "Paste setup code".' : null,
+        `${setup ? '3' : '2'}. Create your account, choose "Join with a code" and enter: ${circle.invite_code}`,
+        setup ? '' : null,
+        setup ? `Setup code: ${setup}` : null,
+      ]
+        .filter((l) => l !== null)
+        .join('\n'),
     });
   };
 

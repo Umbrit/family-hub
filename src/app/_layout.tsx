@@ -4,11 +4,13 @@ import { getAndReportNow, getPermissionState, startSharing } from '@/lib/locatio
 import * as Notifications from 'expo-notifications';
 import { router, SplashScreen, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
-import { AppState, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { AppState, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ensureChannels, registerPushToken } from '@/lib/notifications';
-import { isConfigured } from '@/lib/supabase';
+import { ServerSetup } from '@/components/ServerSetup';
+import { deliverLocalNotifications } from '@/lib/localAlerts';
+import { ensureServerConfig, isBaked } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
 import { AuthProvider, useAuth } from '@/state/auth';
 import { FamilyProvider, useFamily } from '@/state/family';
@@ -17,14 +19,36 @@ import { usePermissionsDone } from '@/state/onboarding';
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 export default function RootLayout() {
-  if (!isConfigured) return <NotConfigured />;
+  const c = useColors();
+  const [server, setServer] = useState<boolean | null>(isBaked ? true : null);
+  // bumping this remounts everything with the freshly configured client
+  const [epoch, setEpoch] = useState(0);
+
+  useEffect(() => {
+    if (!isBaked) ensureServerConfig().then(setServer);
+  }, []);
+  useEffect(() => {
+    if (server === false) SplashScreen.hideAsync().catch(() => undefined);
+  }, [server]);
+
   return (
     <SafeAreaProvider>
-      <AuthProvider>
-        <FamilyProvider>
-          <Gate />
-        </FamilyProvider>
-      </AuthProvider>
+      {server === null ? (
+        <View style={{ flex: 1, backgroundColor: c.primary }} />
+      ) : !server ? (
+        <ServerSetup
+          onDone={() => {
+            setEpoch((e) => e + 1);
+            setServer(true);
+          }}
+        />
+      ) : (
+        <AuthProvider key={epoch}>
+          <FamilyProvider>
+            <Gate />
+          </FamilyProvider>
+        </AuthProvider>
+      )}
     </SafeAreaProvider>
   );
 }
@@ -49,14 +73,22 @@ function Gate() {
       startSharing().catch(() => undefined);
       getAndReportNow().catch(() => undefined);
     }
+    deliverLocalNotifications().catch(() => undefined);
+    // while open, pick up family alerts promptly even without push
+    const poll = setInterval(() => deliverLocalNotifications().catch(() => undefined), 20_000);
     const sub = AppState.addEventListener('change', async (s) => {
-      if (s !== 'active' || profile?.sharing_paused) return;
+      if (s !== 'active') return;
+      deliverLocalNotifications().catch(() => undefined);
+      if (profile?.sharing_paused) return;
       if ((await getPermissionState()) !== 'denied') {
         startSharing().catch(() => undefined);
         getAndReportNow().catch(() => undefined);
       }
     });
-    return () => sub.remove();
+    return () => {
+      clearInterval(poll);
+      sub.remove();
+    };
   }, [session, permsDone, profile?.sharing_paused]);
 
   // notification taps
@@ -111,17 +143,5 @@ function Gate() {
         <Stack.Screen name="reset-password" options={{ title: 'New password' }} />
       </Stack>
     </>
-  );
-}
-
-function NotConfigured() {
-  return (
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, backgroundColor: '#4F46E5' }}>
-      <Text style={{ color: '#fff', fontSize: 22, fontWeight: '800', marginBottom: 12 }}>Family Hub</Text>
-      <Text style={{ color: '#E0E7FF', fontSize: 15, textAlign: 'center', lineHeight: 22 }}>
-        Backend not configured. Copy .env.example to .env and set EXPO_PUBLIC_SUPABASE_URL and
-        EXPO_PUBLIC_SUPABASE_ANON_KEY, then restart the bundler.
-      </Text>
-    </View>
   );
 }

@@ -1,3 +1,4 @@
+import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -12,7 +13,7 @@ import {
   stopSharing,
   type PermissionState,
 } from '@/lib/location';
-import { errorMessage, supabase } from '@/lib/supabase';
+import { clearServerConfig, errorMessage, isBaked, makeSetupCode, serverConfig, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
@@ -146,6 +147,50 @@ export default function Settings() {
         <Divider />
         <ToggleRow icon="car" title="Drive started" subtitle="When someone starts driving" value={profile.notify_drives} onChange={toggle('notify_drives')} />
       </Card>
+
+      {!isBaked && (
+        <>
+          <SectionTitle>Family server</SectionTitle>
+          <Card>
+            <Row
+              icon="server"
+              title="Connected server"
+              subtitle={serverConfig()?.url.replace('https://', '') ?? 'Not connected'}
+            />
+            <Divider />
+            <Row
+              icon="copy"
+              title="Copy setup code"
+              subtitle="Family members paste this on first launch"
+              onPress={async () => {
+                const code = makeSetupCode();
+                if (!code) return;
+                await Clipboard.setStringAsync(code);
+                Alert.alert('Copied', 'Send it to your family along with the circle invite code.');
+              }}
+            />
+            <Divider />
+            <Row
+              icon="swap-horizontal"
+              title="Use a different server"
+              onPress={() =>
+                Alert.alert('Disconnect from this server?', 'You will be signed out. Your data stays on the server.', [
+                  { text: 'Cancel', style: 'cancel' },
+                  {
+                    text: 'Disconnect',
+                    style: 'destructive',
+                    onPress: async () => {
+                      await signOut();
+                      await clearServerConfig();
+                      Alert.alert('Disconnected', 'Close and reopen Family Hub to connect to another server.');
+                    },
+                  },
+                ])
+              }
+            />
+          </Card>
+        </>
+      )}
 
       <SectionTitle>About</SectionTitle>
       <Card>

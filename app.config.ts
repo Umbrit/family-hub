@@ -4,7 +4,6 @@ import type { ExpoConfig, ConfigContext } from 'expo/config';
 const IOS_BUNDLE_ID = process.env.IOS_BUNDLE_ID ?? 'com.familyhub.app';
 const ANDROID_PACKAGE = process.env.ANDROID_PACKAGE ?? 'com.familyhub.app';
 const EAS_PROJECT_ID = process.env.EAS_PROJECT_ID;
-const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_API_KEY ?? '';
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
@@ -76,7 +75,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         enableBackgroundRemoteNotifications: true,
       },
     ],
-    ['react-native-maps', { androidGoogleMapsApiKey: GOOGLE_MAPS_API_KEY }],
+    '@maplibre/maplibre-react-native',
+    './plugins/withReleaseSigning',
   ],
   experiments: { typedRoutes: false },
   extra: {

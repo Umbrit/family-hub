@@ -3,6 +3,8 @@ import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { REMOTE_PUSH_KEY } from './localAlerts';
 import { supabase } from './supabase';
 
 Notifications.setNotificationHandler({
@@ -54,7 +56,8 @@ export async function registerPushToken(userId: string): Promise<string | null> 
   if (perm.status !== 'granted') return null;
   const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
   if (!projectId) {
-    console.warn('Family Hub: EAS projectId missing, push notifications disabled. Run `npx eas-cli init`.');
+    // No Expo/Firebase push configured: alerts are delivered by the local poller (localAlerts.ts).
+    await AsyncStorage.setItem(REMOTE_PUSH_KEY, '0');
     return null;
   }
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -64,6 +67,7 @@ export async function registerPushToken(userId: string): Promise<string | null> 
         { token, user_id: userId, platform: Platform.OS, updated_at: new Date().toISOString() },
         { onConflict: 'token' },
       );
+      await AsyncStorage.setItem(REMOTE_PUSH_KEY, '1');
       return token;
     } catch {
       await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));

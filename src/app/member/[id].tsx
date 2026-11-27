@@ -4,7 +4,7 @@ import * as Location from 'expo-location';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import { FamilyMap, MapMarker, type FamilyMapRef } from '@/components/FamilyMap';
 import { Avatar, BatteryBadge, Button, Card, Chip, Divider, Empty, SectionTitle } from '@/components/ui';
 import { clockTime, dayLabel, distance, duration, joinNames, speed, timeAgo } from '@/lib/format';
 import { memberStatus } from '@/lib/status';
@@ -31,7 +31,7 @@ export default function MemberDetail() {
   const { session } = useAuth();
   const { memberById, places, placeById } = useFamily();
   const m = memberById(id);
-  const map = useRef<MapView>(null);
+  const map = useRef<FamilyMapRef>(null);
   const [day, setDay] = useState(0);
   const [path, setPath] = useState<Point[]>([]);
   const [trips, setTrips] = useState<Trip[]>([]);
@@ -59,11 +59,10 @@ export default function MemberDetail() {
       setPath(pts);
       setTrips((t.data ?? []) as Trip[]);
       setEvents((e.data ?? []) as PlaceEvent[]);
-      const coords = pts.map((p) => ({ latitude: p.lat, longitude: p.lng }));
-      if (coords.length > 1) {
-        setTimeout(() => map.current?.fitToCoordinates(coords, { edgePadding: { top: 40, left: 40, right: 40, bottom: 40 }, animated: true }), 250);
+      if (pts.length > 1) {
+        setTimeout(() => map.current?.fit(pts, { top: 40, left: 40, right: 40, bottom: 40 }), 250);
       } else if (loc) {
-        map.current?.animateToRegion({ latitude: loc.lat, longitude: loc.lng, latitudeDelta: 0.01, longitudeDelta: 0.01 }, 300);
+        map.current?.focus({ lat: loc.lat, lng: loc.lng }, 15);
       }
     });
   }, [id, day]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -95,22 +94,20 @@ export default function MemberDetail() {
     <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
       <Stack.Screen options={{ title: m.display_name }} />
       <View style={{ height: 260 }}>
-        <MapView
+        <FamilyMap
           ref={map}
           style={StyleSheet.absoluteFill}
-          initialRegion={
-            loc ? { latitude: loc.lat, longitude: loc.lng, latitudeDelta: 0.02, longitudeDelta: 0.02 } : undefined
-          }
+          initial={loc ? { lat: loc.lat, lng: loc.lng, zoom: 14 } : undefined}
+          places={places}
+          path={path}
+          pathColor={m.avatar_color}
         >
-          {path.length > 1 && (
-            <Polyline coordinates={path.map((p) => ({ latitude: p.lat, longitude: p.lng }))} strokeColor={m.avatar_color} strokeWidth={4} />
-          )}
-          {loc && day === 0 && (
-            <Marker coordinate={{ latitude: loc.lat, longitude: loc.lng }} tracksViewChanges={false}>
+          {loc && day === 0 ? (
+            <MapMarker coord={{ lat: loc.lat, lng: loc.lng }}>
               <Avatar name={m.display_name} color={m.avatar_color} size={36} ring="#fff" />
-            </Marker>
-          )}
-        </MapView>
+            </MapMarker>
+          ) : undefined}
+        </FamilyMap>
       </View>
 
       <View style={{ padding: 16 }}>

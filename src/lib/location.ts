@@ -14,12 +14,18 @@ import * as Battery from 'expo-battery';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
-import { supabase } from './supabase';
+import { deliverLocalNotifications } from './localAlerts';
+import { ensureServerConfig, supabase } from './supabase';
 
 export const LOCATION_TASK = 'family-hub-location';
 const QUEUE_KEY = 'fh.locationQueue.v1';
 const SAVER_KEY = 'fh.batterySaver';
 const MAX_QUEUE = 2000;
+const LAST_KEPT_KEY = 'fh.lastKept.v1';
+// While stationary, upload a heartbeat this often (Android wakes us every 30 s
+// so alerts can be delivered without Firebase; we don't need every fix).
+const HEARTBEAT_MS = 4 * 60 * 1000;
+const MIN_MOVE_M = 20;
 
 type Point = { lat: number; lng: number; accuracy: number | null; speed: number | null; heading: number | null; t: number };
 
@@ -57,10 +63,20 @@ async function powerInfo(): Promise<{ level: number | null; charging: boolean | 
 let uploading: Promise<void> | null = null;
 
 /** Queue points and try to upload everything pending. Safe to call concurrently. */
+let queueLock: Promise<unknown> = Promise.resolve();
+/** Run queue read-modify-write steps one at a time so concurrent batches never drop points. */
+function withQueueLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = queueLock.then(fn, fn);
+  queueLock = run.catch(() => undefined);
+  return run;
+}
+
 export async function reportPoints(points: Point[]): Promise<void> {
-  const queued = await readQueue();
-  const all = [...queued, ...points].sort((a, b) => a.t - b.t).slice(-MAX_QUEUE);
-  await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(all));
+  await withQueueLock(async () => {
+    const queued = await readQueue();
+    const all = [...queued, ...points].sort((a, b) => a.t - b.t).slice(-MAX_QUEUE);
+    await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(all));
+  });
   if (uploading) return uploading;
   uploading = flushQueue().finally(() => {
     uploading = null;
@@ -68,7 +84,35 @@ export async function reportPoints(points: Point[]): Promise<void> {
   return uploading;
 }
 
+/** Drop fixes that add nothing (phone sitting still), keep moves + periodic heartbeat. */
+async function thin(points: Point[]): Promise<Point[]> {
+  let last: Point | null = null;
+  try {
+    const raw = await AsyncStorage.getItem(LAST_KEPT_KEY);
+    last = raw ? (JSON.parse(raw) as Point) : null;
+  } catch {
+    last = null;
+  }
+  const kept: Point[] = [];
+  for (const p of [...points].sort((a, b) => a.t - b.t)) {
+    const moved = last ? metres(last, p) : Infinity;
+    if (!last || moved >= MIN_MOVE_M || (p.speed ?? 0) >= 2 || p.t - last.t >= HEARTBEAT_MS) {
+      kept.push(p);
+      last = p;
+    }
+  }
+  if (last) await AsyncStorage.setItem(LAST_KEPT_KEY, JSON.stringify(last));
+  return kept;
+}
+
+function metres(a: Point, b: Point): number {
+  const r = (d: number) => (d * Math.PI) / 180;
+  const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(h));
+}
+
 async function flushQueue(): Promise<void> {
+  if (!(await ensureServerConfig())) return;
   const { data } = await supabase.auth.getSession();
   if (!data.session) return;
   let pending = await readQueue();
@@ -81,19 +125,27 @@ async function flushQueue(): Promise<void> {
       p_charging: power.charging,
     });
     if (error) return; // keep queued; retried with the next location update
-    const latest = await readQueue();
     const sentMax = batch[batch.length - 1].t;
-    pending = latest.filter((p) => p.t > sentMax);
-    await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(pending));
+    pending = await withQueueLock(async () => {
+      const rest = (await readQueue()).filter((p) => p.t > sentMax);
+      await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(rest));
+      return rest;
+    });
   }
 }
 
 TaskManager.defineTask<{ locations: Location.LocationObject[] }>(LOCATION_TASK, async ({ data, error }) => {
   if (error || !data?.locations?.length) return;
   try {
-    await reportPoints(data.locations.map(toPoint));
+    const pts = await thin(data.locations.map(toPoint));
+    if (pts.length) await reportPoints(pts);
   } catch {
     // never throw from a background task
+  }
+  try {
+    await deliverLocalNotifications();
+  } catch {
+    // ignore
   }
 });
 
@@ -136,12 +188,15 @@ export async function startSharing(restart = false): Promise<boolean> {
   if (started) await Location.stopLocationUpdatesAsync(LOCATION_TASK).catch(() => undefined);
 
   const saver = await isBatterySaver();
+  const android = Platform.OS === 'android';
   await Location.startLocationUpdatesAsync(LOCATION_TASK, {
     accuracy: saver ? Location.Accuracy.Balanced : Location.Accuracy.High,
-    distanceInterval: saver ? 100 : 30,
-    timeInterval: saver ? 60_000 : 15_000,
-    deferredUpdatesInterval: saver ? 120_000 : 0,
-    deferredUpdatesDistance: saver ? 200 : 0,
+    // Android: time-based wake-ups (also used to deliver alerts without Firebase);
+    // stationary fixes are thinned before upload. iOS: distance-based.
+    distanceInterval: android ? 0 : saver ? 100 : 30,
+    timeInterval: saver ? 90_000 : 30_000,
+    deferredUpdatesInterval: android ? 0 : saver ? 120_000 : 0,
+    deferredUpdatesDistance: android ? 0 : saver ? 200 : 0,
     activityType: Location.ActivityType.Other,
     pausesUpdatesAutomatically: false,
     showsBackgroundLocationIndicator: false,

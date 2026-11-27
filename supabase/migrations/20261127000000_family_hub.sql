@@ -331,16 +331,41 @@ create or replace function public.travel_match(p_a uuid, p_b uuid, p_from timest
                                                p_moving_only boolean default true)
 returns table(total int, matched int)
 language sql stable security definer set search_path = public as $$
-  select count(*)::int,
-         count(*) filter (where exists (
-           select 1 from location_history b
-           where b.user_id = p_b
-             and b.recorded_at between a.recorded_at - make_interval(secs => fh_setting('cotravel_dt_sec'))
-                                   and a.recorded_at + make_interval(secs => fh_setting('cotravel_dt_sec'))
-             and distance_m(a.lat, a.lng, b.lat, b.lng) <= fh_setting('cotravel_dist_m')))::int
-  from location_history a
-  where a.user_id = p_a and a.recorded_at between p_from and p_to
-    and (not p_moving_only or coalesce(a.speed, 0) >= fh_setting('moving_speed'))
+  -- B's position is interpolated to the exact moment of each A fix, so phones
+  -- that sample at different times (e.g. every 30 s at highway speed, where
+  -- raw fixes can be ~450 m apart) still match when they are in the same car.
+  with pairs as (
+    select a.lat, a.lng, a.speed, a.recorded_at,
+           p.lat plat, p.lng plng, p.recorded_at pt,
+           n.lat nlat, n.lng nlng, n.recorded_at nt
+    from location_history a
+    left join lateral (
+      select b.lat, b.lng, b.recorded_at from location_history b
+      where b.user_id = p_b and b.recorded_at <= a.recorded_at
+        and b.recorded_at >= a.recorded_at - make_interval(secs => fh_setting('cotravel_dt_sec'))
+      order by b.recorded_at desc limit 1) p on true
+    left join lateral (
+      select b.lat, b.lng, b.recorded_at from location_history b
+      where b.user_id = p_b and b.recorded_at >= a.recorded_at
+        and b.recorded_at <= a.recorded_at + make_interval(secs => fh_setting('cotravel_dt_sec'))
+      order by b.recorded_at asc limit 1) n on true
+    where a.user_id = p_a and a.recorded_at between p_from and p_to
+      and (not p_moving_only or coalesce(a.speed, 0) >= fh_setting('moving_speed'))
+  ), est as (
+    select *,
+      case
+        when pt is not null and nt is not null then
+          distance_m(lat, lng,
+            plat + (nlat - plat) * coalesce(extract(epoch from recorded_at - pt) / nullif(extract(epoch from nt - pt), 0), 0),
+            plng + (nlng - plng) * coalesce(extract(epoch from recorded_at - pt) / nullif(extract(epoch from nt - pt), 0), 0))
+        when pt is not null then
+          distance_m(lat, lng, plat, plng) - least(coalesce(speed, 0) * extract(epoch from recorded_at - pt), 400)
+        when nt is not null then
+          distance_m(lat, lng, nlat, nlng) - least(coalesce(speed, 0) * extract(epoch from nt - recorded_at), 400)
+      end as gap
+    from pairs
+  )
+  select count(*)::int, count(*) filter (where gap <= fh_setting('cotravel_dist_m'))::int from est
 $$;
 
 create or replace function public.travelled_together(p_a uuid, p_b uuid, p_from timestamptz, p_to timestamptz)
