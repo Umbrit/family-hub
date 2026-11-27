@@ -1,0 +1,82 @@
+#!/usr/bin/env node
+/**
+ * Publishes the Family Hub website + a silent over-the-air update.
+ *
+ *   node scripts/publish.mjs            # website + OTA update for current code
+ *   node scripts/publish.mjs --no-ota   # website / version.json only
+ *
+ * Everything goes to the gh-pages branch of the GitHub repo (free GitHub Pages).
+ * Phones running the same runtimeVersion pick up the new code automatically.
+ * When native code changes, bump RUNTIME_VERSION + FH_VERSION_CODE in app.config.ts,
+ * build a new APK and upload it to a GitHub release (see README).
+ */
+import { execSync } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const ROOT = new URL('..', import.meta.url).pathname;
+const SITE = 'https://umbrit.github.io/family-hub';
+const REPO = process.env.FH_REPO ?? 'https://github.com/Umbrit/family-hub.git';
+const OUT = join(ROOT, 'build', 'pages');
+const sh = (cmd, opts = {}) => execSync(cmd, { cwd: ROOT, stdio: 'inherit', ...opts });
+const shOut = (cmd) => execSync(cmd, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+
+const MIME = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
+  ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 'font/woff2', json: 'application/json',
+  mp3: 'audio/mpeg', wav: 'audio/wav', mp4: 'video/mp4',
+};
+const b64url = (buf) => createHash('sha256').update(buf).digest('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const md5 = (buf) => createHash('md5').update(buf).digest('hex');
+
+const config = JSON.parse(shOut('npx expo config --type public --json'));
+const runtime = String(config.runtimeVersion);
+const versionCode = config.android?.versionCode ?? 1;
+const versionName = config.version;
+
+rmSync(OUT, { recursive: true, force: true });
+mkdirSync(OUT, { recursive: true });
+cpSync(join(ROOT, 'site'), OUT, { recursive: true });
+writeFileSync(join(OUT, '.nojekyll'), '');
+
+// version.json drives the in-app "new APK available" prompt
+const notes = process.env.FH_NOTES ?? '';
+writeFileSync(
+  join(OUT, 'version.json'),
+  JSON.stringify({ versionCode, versionName, runtimeVersion: runtime, url: `https://github.com/Umbrit/family-hub/releases/latest/download/family-hub.apk`, notes }, null, 2),
+);
+
+if (!process.argv.includes('--no-ota')) {
+  const dist = join(ROOT, 'build', 'ota');
+  rmSync(dist, { recursive: true, force: true });
+  sh(`npx expo export --platform android --output-dir ${dist}`);
+  const meta = JSON.parse(readFileSync(join(dist, 'metadata.json'), 'utf8')).fileMetadata.android;
+  const dest = join(OUT, 'updates', runtime, 'android');
+  mkdirSync(dest, { recursive: true });
+  cpSync(dist, dest, { recursive: true });
+  const asset = (path, ext, contentType) => {
+    const buf = readFileSync(join(dist, path));
+    return { hash: b64url(buf), key: md5(buf), contentType, fileExtension: `.${ext}`, url: `${SITE}/updates/${runtime}/android/${path}` };
+  };
+  const launch = asset(meta.bundle, 'bundle', 'application/javascript');
+  const manifest = {
+    id: randomUUID(),
+    createdAt: new Date().toISOString(),
+    runtimeVersion: runtime,
+    launchAsset: launch,
+    assets: meta.assets.map((a) => asset(a.path, a.ext, MIME[a.ext] ?? 'application/octet-stream')),
+    metadata: {},
+    extra: { expoClient: config },
+  };
+  writeFileSync(join(dest, 'manifest.json'), JSON.stringify(manifest));
+  console.log(`OTA update ${manifest.id} for runtime ${runtime}: ${manifest.assets.length} assets`);
+}
+
+// push to gh-pages (fresh single-commit branch each time keeps the repo small)
+sh('git init -q -b gh-pages', { cwd: OUT });
+sh('git add -A', { cwd: OUT });
+sh(`git -c user.name="Family Hub" -c user.email="noreply@familyhub.app" commit -q -m "Publish ${versionName} (${new Date().toISOString()})"`, { cwd: OUT });
+sh(`git push -f ${REPO} gh-pages`, { cwd: OUT });
+console.log(`Published → ${SITE}`);
+if (!existsSync(join(OUT, 'version.json'))) process.exit(1);

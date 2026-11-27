@@ -10,6 +10,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ensureChannels, registerPushToken } from '@/lib/notifications';
 import { ServerSetup } from '@/components/ServerSetup';
 import { deliverLocalNotifications } from '@/lib/localAlerts';
+import { startAutoUpdates } from '@/lib/updates';
 import { ensureServerConfig, isBaked } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
 import { AuthProvider, useAuth } from '@/state/auth';
@@ -26,6 +27,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     if (!isBaked) ensureServerConfig().then(setServer);
+    return startAutoUpdates();
   }, []);
   useEffect(() => {
     if (server === false) SplashScreen.hideAsync().catch(() => undefined);
@@ -140,6 +142,7 @@ function Gate() {
           <Stack.Screen name="profile" options={{ title: 'Your profile' }} />
         </Stack.Protected>
         <Stack.Screen name="auth-callback" options={{ headerShown: false }} />
+        <Stack.Screen name="join" options={{ headerShown: false }} />
         <Stack.Screen name="reset-password" options={{ title: 'New password' }} />
       </Stack>
     </>

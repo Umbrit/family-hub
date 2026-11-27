@@ -72,6 +72,7 @@ create table public.circles (
   id uuid primary key default gen_random_uuid(),
   name text not null check (char_length(name) between 1 and 40),
   invite_code text not null unique,
+  invite_expires_at timestamptz not null default now() + interval '7 days',
   created_by uuid references auth.users(id) on delete set null,
   created_at timestamptz not null default now()
 );
@@ -84,6 +85,12 @@ create table public.circle_members (
   primary key (circle_id, user_id)
 );
 create index on public.circle_members(user_id);
+-- failed join attempts, for brute-force protection on 6-digit codes
+create table public.join_attempts (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  at timestamptz not null default now()
+);
+create index on public.join_attempts(user_id, at);
 
 create table public.member_locations (
   user_id uuid primary key references auth.users(id) on delete cascade,
@@ -719,6 +726,7 @@ language sql security definer set search_path = public as $$
   delete from place_events where created_at < now() - interval '30 days';
   delete from notifications where created_at < now() - interval '30 days';
   delete from trips where started_at < now() - interval '90 days';
+  delete from join_attempts where at < now() - interval '1 day';
 $$;
 
 -- -----------------------------------------------------------------------------
@@ -727,14 +735,10 @@ $$;
 create or replace function public.gen_invite_code() returns text
 language plpgsql as $$
 declare
-  alphabet text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   code text;
 begin
   loop
-    code := '';
-    for i in 1..6 loop
-      code := code || substr(alphabet, 1 + floor(random() * length(alphabet))::int, 1);
-    end loop;
+    code := lpad((floor(random() * 1000000))::int::text, 6, '0');
     exit when not exists (select 1 from circles where invite_code = code);
   end loop;
   return code;
@@ -751,17 +755,46 @@ begin
   return c;
 end $$;
 
+-- Returns the circle, or NULL when the code is wrong/expired (so the failed
+-- attempt is recorded rather than rolled back by an exception).
 create or replace function public.join_circle(p_code text) returns public.circles
 language plpgsql security definer set search_path = public as $$
-declare c circles%rowtype;
+declare
+  c circles%rowtype;
+  code text := regexp_replace(coalesce(p_code, ''), '[^0-9]', '', 'g');
+  already boolean;
 begin
   if auth.uid() is null then raise exception 'not authenticated'; end if;
-  select * into c from circles where invite_code = upper(trim(p_code));
-  if not found then raise exception 'No circle found with that code'; end if;
-  insert into circle_members (circle_id, user_id) values (c.id, auth.uid()) on conflict do nothing;
-  insert into messages (circle_id, user_id, kind, body)
-  values (c.id, auth.uid(), 'system', join_names(array[auth.uid()]) || ' joined the circle');
+  if (select count(*) from join_attempts where user_id = auth.uid() and at > now() - interval '1 hour') >= 10 then
+    raise exception 'Too many wrong codes. Please wait an hour and try again.';
+  end if;
+  select * into c from circles where invite_code = code and invite_expires_at > now();
+  if not found then
+    insert into join_attempts (user_id) values (auth.uid());
+    return null;
+  end if;
+  already := exists (select 1 from circle_members where circle_id = c.id and user_id = auth.uid());
+  if not already then
+    insert into circle_members (circle_id, user_id) values (c.id, auth.uid());
+    insert into messages (circle_id, user_id, kind, body)
+    values (c.id, auth.uid(), 'system', join_names(array[auth.uid()]) || ' joined the circle');
+    perform notify_users(
+      array(select user_id from circle_members where circle_id = c.id and user_id <> auth.uid()),
+      c.id, 'join', c.name, join_names(array[auth.uid()]) || ' joined ' || c.name || ' 🎉',
+      jsonb_build_object('user_id', auth.uid()));
+  end if;
   return c;
+end $$;
+
+-- Current invite code for a circle; issues a fresh one when it has expired.
+create or replace function public.get_invite(p_circle uuid)
+returns table(code text, expires_at timestamptz)
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_circle_member(p_circle) then raise exception 'not a member'; end if;
+  update circles set invite_code = gen_invite_code(), invite_expires_at = now() + interval '7 days'
+  where id = p_circle and invite_expires_at < now() + interval '1 day';
+  return query select c.invite_code, c.invite_expires_at from circles c where c.id = p_circle;
 end $$;
 
 create or replace function public.leave_circle(p_circle uuid) returns void
@@ -791,8 +824,8 @@ create or replace function public.regenerate_invite_code(p_circle uuid) returns 
 language plpgsql security definer set search_path = public as $$
 declare code text := gen_invite_code();
 begin
-  if not is_circle_admin(p_circle) then raise exception 'Only circle admins can do that'; end if;
-  update circles set invite_code = code where id = p_circle;
+  if not is_circle_member(p_circle) then raise exception 'not a member'; end if;
+  update circles set invite_code = code, invite_expires_at = now() + interval '7 days' where id = p_circle;
   return code;
 end $$;
 
@@ -887,6 +920,7 @@ alter table public.messages enable row level security;
 alter table public.lists enable row level security;
 alter table public.list_items enable row level security;
 alter table public.notifications enable row level security;
+alter table public.join_attempts enable row level security;
 
 create policy "see circle profiles" on public.profiles for select using (shares_circle(id));
 create policy "edit own profile" on public.profiles for update using (id = auth.uid()) with check (id = auth.uid());

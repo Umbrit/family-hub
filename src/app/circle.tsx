@@ -2,7 +2,8 @@ import * as Haptics from 'expo-haptics';
 import { useState } from 'react';
 import { Alert, ScrollView, Share, Text, View } from 'react-native';
 import { Avatar, Button, Card, Divider, Field, Row, SectionTitle } from '@/components/ui';
-import { errorMessage, isBaked, makeSetupCode, supabase } from '@/lib/supabase';
+import { cleanCode, inviteMessage, joinWithCode, prettyCode, useInvite } from '@/lib/invite';
+import { errorMessage, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
 import type { Circle } from '@/lib/types';
 import { useAuth } from '@/state/auth';
@@ -16,25 +17,14 @@ export default function CircleScreen() {
   const [joinCode, setJoinCode] = useState('');
   const [renaming, setRenaming] = useState(circle?.name ?? '');
   const [busy, setBusy] = useState<string | null>(null);
+  const inv = useInvite(circle?.id);
 
   if (!circle) return null;
 
   const invite = () => {
+    if (!inv.code) return;
     Haptics.selectionAsync().catch(() => undefined);
-    const setup = isBaked ? null : makeSetupCode();
-    Share.share({
-      message: [
-        `Join our family circle "${circle.name}" on Family Hub!`,
-        '',
-        '1. Install the Family Hub app.',
-        setup ? '2. Copy this whole message, open the app and tap "Paste setup code".' : null,
-        `${setup ? '3' : '2'}. Create your account, choose "Join with a code" and enter: ${circle.invite_code}`,
-        setup ? '' : null,
-        setup ? `Setup code: ${setup}` : null,
-      ]
-        .filter((l) => l !== null)
-        .join('\n'),
-    });
+    Share.share({ message: inviteMessage(circle.name, inv.code) });
   };
 
   const rename = async () => {
@@ -44,11 +34,11 @@ export default function CircleScreen() {
     reload();
   };
 
-  const newCode = async () => {
-    const { error } = await supabase.rpc('regenerate_invite_code', { p_circle: circle.id });
-    if (error) return Alert.alert('Could not change code', errorMessage(error));
-    reload();
-  };
+  const newCode = () =>
+    Alert.alert('Get a new code?', 'The old code and invite links will stop working.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'New code', onPress: () => inv.renew() },
+    ]);
 
   const remove = (uid: string, name: string) =>
     Alert.alert(`Remove ${name}?`, 'They will no longer see this circle or share location with it.', [
@@ -92,25 +82,29 @@ export default function CircleScreen() {
   };
 
   const join = async () => {
-    if (joinCode.trim().length < 6) return;
     setBusy('join');
-    const { data, error } = await supabase.rpc('join_circle', { p_code: joinCode.trim() });
+    const res = await joinWithCode(joinCode);
     setBusy(null);
-    if (error) return Alert.alert('Could not join', errorMessage(error));
+    if (!res.circle) return Alert.alert('Could not join', res.error);
     setJoinCode('');
-    await selectCircle((data as Circle).id);
+    await selectCircle(res.circle.id);
     reload();
   };
 
   return (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
       <Card style={{ alignItems: 'center', paddingVertical: 20 }}>
-        <Text style={{ color: c.textMuted, fontWeight: '600' }}>Invite code for {circle.name}</Text>
-        <Text selectable style={{ color: c.primary, fontSize: 40, fontWeight: '900', letterSpacing: 8, marginVertical: 8 }}>
-          {circle.invite_code}
+        <Text style={{ color: c.textMuted, fontWeight: '600' }}>Family code for {circle.name}</Text>
+        <Text selectable style={{ color: c.primary, fontSize: 44, fontWeight: '900', letterSpacing: 6, marginVertical: 8 }}>
+          {inv.code ? prettyCode(inv.code) : '··· ···'}
         </Text>
-        <Button title="Share invite" icon="share-social" onPress={invite} style={{ alignSelf: 'stretch' }} />
-        {isAdmin && <Button title="Get a new code" variant="ghost" onPress={newCode} style={{ alignSelf: 'stretch', marginTop: 4 }} />}
+        {!!inv.expires && (
+          <Text style={{ color: c.textMuted, fontSize: 13, marginBottom: 12 }}>
+            Valid until {new Date(inv.expires).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}
+          </Text>
+        )}
+        <Button title="Share invite link" icon="share-social" onPress={invite} disabled={!inv.code} style={{ alignSelf: 'stretch' }} />
+        <Button title="Get a new code" variant="ghost" onPress={newCode} style={{ alignSelf: 'stretch', marginTop: 4 }} />
       </Card>
 
       <SectionTitle>Members · {members.length}</SectionTitle>
@@ -164,10 +158,10 @@ export default function CircleScreen() {
       <SectionTitle>Join a circle</SectionTitle>
       <Field
         value={joinCode}
-        onChangeText={(t) => setJoinCode(t.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
-        placeholder="6-character code"
+        onChangeText={(t) => setJoinCode(cleanCode(t))}
+        placeholder="6-digit code"
+        keyboardType="number-pad"
         maxLength={6}
-        autoCapitalize="characters"
         autoCorrect={false}
       />
       <Button title="Join circle" variant="secondary" onPress={join} loading={busy === 'join'} />

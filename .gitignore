@@ -47,3 +47,5 @@ yarn-error.*
 /credentials/
 /android
 /family-hub.apk
+/build/
+/dist-update/

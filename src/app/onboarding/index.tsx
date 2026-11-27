@@ -10,6 +10,7 @@ import { getNotificationStatus, requestNotifications } from '@/lib/notifications
 import { errorMessage, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
 import type { Circle } from '@/lib/types';
+import { cleanCode, getPendingCode, joinWithCode } from '@/lib/invite';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
 import { setPermissionsDone } from '@/state/onboarding';
@@ -42,14 +43,25 @@ function CircleStep() {
     await done(data as Circle);
   };
 
-  const join = async () => {
-    if (code.trim().length < 6) return Alert.alert('Enter the 6-character code from your family');
+  const join = async (value = code) => {
     setBusy(true);
-    const { data, error } = await supabase.rpc('join_circle', { p_code: code.trim() });
+    const res = await joinWithCode(value);
     setBusy(false);
-    if (error) return Alert.alert('Could not join', errorMessage(error));
-    await done(data as Circle);
+    if (!res.circle) return Alert.alert('Could not join', res.error);
+    await done(res.circle);
   };
+
+  // came from a tapped invite link: fill in the code and join straight away
+  useEffect(() => {
+    getPendingCode().then((p) => {
+      if (p && p.length === 6) {
+        setCode(p);
+        setMode('join');
+        join(p);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <SafeAreaView style={{ flex: 1 }}>
@@ -63,7 +75,7 @@ function CircleStep() {
           {mode === 'choose' && (
             <View style={{ gap: 14, marginTop: 12 }}>
               <Choice icon="add-circle" title="Create a new circle" body="Start one and invite your family." onPress={() => setMode('create')} />
-              <Choice icon="enter" title="Join with a code" body="Someone already invited you." onPress={() => setMode('join')} />
+              <Choice icon="enter" title="Join my family" body="Enter the 6-digit code they sent you." onPress={() => setMode('join')} />
             </View>
           )}
 
@@ -78,17 +90,21 @@ function CircleStep() {
           {mode === 'join' && (
             <View style={{ marginTop: 12 }}>
               <Field
-                label="Invite code"
+                label="6-digit family code"
                 value={code}
-                onChangeText={(t) => setCode(t.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                onChangeText={(t) => {
+                  const v = cleanCode(t);
+                  setCode(v);
+                  if (v.length === 6) join(v);
+                }}
+                keyboardType="number-pad"
                 maxLength={6}
-                autoCapitalize="characters"
                 autoCorrect={false}
                 autoFocus
-                placeholder="ABC123"
+                placeholder="123456"
                 style={{ fontSize: 24, letterSpacing: 6, textAlign: 'center', fontWeight: '700' }}
               />
-              <Button title="Join circle" onPress={join} loading={busy} />
+              <Button title="Join" onPress={() => join()} loading={busy} />
               <Button title="Back" variant="ghost" onPress={() => setMode('choose')} style={{ marginTop: 8 }} />
             </View>
           )}

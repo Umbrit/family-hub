@@ -1,3 +1,4 @@
+import * as Application from 'expo-application';
 import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
@@ -15,6 +16,7 @@ import {
 } from '@/lib/location';
 import { clearServerConfig, errorMessage, isBaked, makeSetupCode, serverConfig, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
+import { checkForNewApk } from '@/lib/updates';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
 
@@ -194,6 +196,13 @@ export default function Settings() {
 
       <SectionTitle>About</SectionTitle>
       <Card>
+        <Row
+          icon="cloud-download"
+          title="Check for updates"
+          subtitle={`Version ${Application.nativeApplicationVersion ?? '1.0.0'} · updates install automatically`}
+          onPress={() => checkForNewApk(true)}
+        />
+        <Divider />
         {!!PRIVACY_URL && (
           <>
             <Row icon="document-text" title="Privacy policy" onPress={() => Linking.openURL(PRIVACY_URL)} />
@@ -205,7 +214,7 @@ export default function Settings() {
         <Row icon="trash" danger title="Delete account" onPress={deleteAccount} />
       </Card>
       <View style={{ alignItems: 'center', marginTop: 8 }}>
-        <Text style={{ color: c.textMuted, fontSize: 12 }}>Family Hub 1.0 · Free forever, no ads, no selling your data</Text>
+        <Text style={{ color: c.textMuted, fontSize: 12 }}>Family Hub · Free forever, no ads, no selling your data</Text>
       </View>
     </ScrollView>
   );

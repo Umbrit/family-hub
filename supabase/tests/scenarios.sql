@@ -71,7 +71,8 @@ begin
   perform t_user('Dad'); perform t_user('Ava'); perform t_user('Ben'); perform t_user('Stranger');
   perform t_as(mom);
   c := create_circle('The Smiths');
-  perform t_as(t_id('Dad')); perform join_circle(lower(c.invite_code));
+  perform t_eq('invite code is 6 digits', c.invite_code ~ '^[0-9]{6}$', true);
+  perform t_as(t_id('Dad')); perform join_circle(substr(c.invite_code,1,3) || ' ' || substr(c.invite_code,4));
   perform t_as(t_id('Ava')); perform join_circle(c.invite_code);
   perform t_as(t_id('Ben')); perform join_circle(c.invite_code);
   perform t_as(t_id('Stranger')); perform create_circle('Other family');
@@ -253,11 +254,40 @@ exception when insufficient_privilege then raise notice 'ok  cannot spoof anothe
 end $$;
 reset role;
 
+-- ---------------------------------------------------------------- 10b. join codes
+do $$
+declare cid uuid := (select id from circles where name = 'The Smiths'); code text; r circles%rowtype; i int;
+begin
+  perform t_as(t_user('Grandma'));
+  r := join_circle('000000');
+  perform t_eq('wrong code returns nothing', r.id is null, true);
+  update circles set invite_expires_at = now() - interval '1 minute' where id = cid;
+  r := join_circle((select invite_code from circles where id = cid));
+  perform t_eq('expired code rejected', r.id is null, true);
+  perform t_as(t_id('Mom'));
+  select g.code into code from get_invite(cid) g;
+  perform t_eq('get_invite issues a fresh code', code ~ '^[0-9]{6}$' and code is not null, true);
+  perform t_as(t_id('Grandma'));
+  r := join_circle(code);
+  perform t_eq('fresh code joins', r.id, cid);
+  perform t_eq('family told Grandma joined', (select count(*)::int from notifications where kind = 'join'), 4);
+  perform t_as(t_user('Guesser'));
+  for i in 1..10 loop perform join_circle('11111' || i % 10); end loop;
+  begin
+    perform join_circle(code);
+    raise exception 'FAIL: brute force not limited';
+  exception when raise_exception then
+    if sqlerrm like 'FAIL%' then raise; end if;
+    raise notice 'ok  guessing limited to 10 per hour';
+  end;
+end $$;
+select t_clear();
+
 -- ---------------------------------------------------------------- 11. leave / delete account
 select t_as(t_id('Ben'));
 select delete_account();
 select t_eq('Ben removed from circle', (select count(*)::int from circle_members cm join circles c on c.id = cm.circle_id
-  where c.name = 'The Smiths'), 3);
+  where c.name = 'The Smiths'), 4);
 select t_as(t_id('Stranger'));
 select leave_circle((select circle_id from circle_members where user_id = t_id('Stranger')));
 select t_eq('empty circle deleted', (select count(*)::int from circles where name = 'Other family'), 0);
