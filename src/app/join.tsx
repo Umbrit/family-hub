@@ -15,11 +15,14 @@ export default function JoinLink() {
 
   useEffect(() => {
     (async () => {
-      if (!code) return router.replace('/');
-      if (!session || circles.length === 0) {
-        // not set up yet: onboarding picks the code up after sign-up
+      if (!session) {
+        if (code) await setPendingCode(code); // used right after sign-up
+        return router.replace('/welcome');
+      }
+      if (!code) return router.replace(circles.length ? '/' : '/onboarding');
+      if (circles.length === 0) {
         await setPendingCode(code);
-        return router.replace('/');
+        return router.replace('/onboarding');
       }
       const res = await joinWithCode(code);
       if (res.circle) {

@@ -5,7 +5,9 @@ import * as Notifications from 'expo-notifications';
 import { router, SplashScreen, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { AppState, View } from 'react-native';
+import { AppState, Text, View } from 'react-native';
+import type { ErrorBoundaryProps } from 'expo-router';
+import { installCrashReporter, reportError } from '@/lib/crashReport';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ensureChannels, registerPushToken } from '@/lib/notifications';
 import { ServerSetup } from '@/components/ServerSetup';
@@ -17,7 +19,27 @@ import { AuthProvider, useAuth } from '@/state/auth';
 import { FamilyProvider, useFamily } from '@/state/family';
 import { usePermissionsDone } from '@/state/onboarding';
 
+installCrashReporter();
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
+/** Shown instead of the app closing if a screen ever throws. The error is reported to us. */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  useEffect(() => {
+    reportError(error, { source: 'boundary' }).catch(() => undefined);
+    SplashScreen.hideAsync().catch(() => undefined);
+  }, [error]);
+  return (
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, backgroundColor: '#4F46E5' }}>
+      <Text style={{ color: '#fff', fontSize: 22, fontWeight: '800', marginBottom: 10 }}>Something went wrong</Text>
+      <Text style={{ color: '#E0E7FF', fontSize: 15, textAlign: 'center', lineHeight: 22, marginBottom: 24 }}>
+        We&apos;ve been sent the details and will fix it in an automatic update.
+      </Text>
+      <Text onPress={retry} style={{ color: '#4F46E5', backgroundColor: '#fff', fontWeight: '800', fontSize: 17, paddingHorizontal: 32, paddingVertical: 14, borderRadius: 999, overflow: 'hidden' }}>
+        Try again
+      </Text>
+    </View>
+  );
+}
 
 export default function RootLayout() {
   const c = useColors();
@@ -113,6 +135,9 @@ function Gate() {
 
   const signedIn = !!session;
   const onboarded = signedIn && circles.length > 0 && !!permsDone;
+  // Where each guarded area sends you when you're not allowed in. Explicit, so the
+  // router never falls back to a utility screen (that caused a redirect loop).
+  const home = !signedIn ? '/welcome' : onboarded ? '/' : '/onboarding';
 
   return (
     <>
@@ -126,13 +151,13 @@ function Gate() {
           headerBackButtonDisplayMode: 'minimal',
         }}
       >
-        <Stack.Protected guard={!signedIn}>
+        <Stack.Protected guard={!signedIn} redirectTo={home}>
           <Stack.Screen name="(auth)" options={{ headerShown: false }} />
         </Stack.Protected>
-        <Stack.Protected guard={signedIn && !onboarded}>
+        <Stack.Protected guard={signedIn && !onboarded} redirectTo={home}>
           <Stack.Screen name="onboarding" options={{ headerShown: false }} />
         </Stack.Protected>
-        <Stack.Protected guard={onboarded}>
+        <Stack.Protected guard={onboarded} redirectTo={home}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="member/[id]" options={{ title: '' }} />
           <Stack.Screen name="place/[id]" options={{ title: 'Place' }} />

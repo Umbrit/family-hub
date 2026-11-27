@@ -243,6 +243,17 @@ create table public.notifications (
 );
 create index on public.notifications(user_id, created_at desc);
 
+-- crash reports from the app (insert-only from clients; read by the developer)
+create table public.client_errors (
+  id bigint generated always as identity primary key,
+  user_id uuid default auth.uid(),
+  message text not null check (char_length(message) <= 2000),
+  stack text check (char_length(stack) <= 8000),
+  context jsonb not null default '{}',
+  app_version text,
+  created_at timestamptz not null default now()
+);
+
 -- -----------------------------------------------------------------------------
 -- Membership helpers (security definer => no RLS recursion)
 -- -----------------------------------------------------------------------------
@@ -727,6 +738,7 @@ language sql security definer set search_path = public as $$
   delete from notifications where created_at < now() - interval '30 days';
   delete from trips where started_at < now() - interval '90 days';
   delete from join_attempts where at < now() - interval '1 day';
+  delete from client_errors where created_at < now() - interval '60 days';
 $$;
 
 -- -----------------------------------------------------------------------------
@@ -921,6 +933,8 @@ alter table public.lists enable row level security;
 alter table public.list_items enable row level security;
 alter table public.notifications enable row level security;
 alter table public.join_attempts enable row level security;
+alter table public.client_errors enable row level security;
+create policy "apps report crashes" on public.client_errors for insert to anon, authenticated with check (true);
 
 create policy "see circle profiles" on public.profiles for select using (shares_circle(id));
 create policy "edit own profile" on public.profiles for update using (id = auth.uid()) with check (id = auth.uid());

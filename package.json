@@ -6,10 +6,14 @@
     "@expo/vector-icons": "^15.0.2",
     "@maplibre/maplibre-react-native": "^11.5.1",
     "@react-native-async-storage/async-storage": "2.2.0",
+    "@react-native/jest-preset": "^0.88.1",
     "@supabase/supabase-js": "^2.119.2",
+    "@testing-library/react-native": "^14.1.0",
     "@types/geojson": "^7946.0.16",
+    "@types/jest": "30.0.0",
     "expo": "~58.1.0",
     "expo-application": "~58.1.2",
+    "expo-asset": "~58.0.21",
     "expo-battery": "~58.0.4",
     "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.16",
@@ -28,6 +32,8 @@
     "expo-system-ui": "~58.0.7",
     "expo-task-manager": "~58.0.14",
     "expo-updates": "~58.0.23",
+    "jest": "~30.5.2",
+    "jest-expo": "~58.0.16",
     "react": "19.3.0",
     "react-native": "0.88.1",
     "react-native-safe-area-context": "~5.11.1",
@@ -49,7 +55,23 @@
     "lint": "expo lint",
     "test:backend": "bash supabase/tests/run.sh",
     "build:android": "npx eas-cli@latest build -p android",
-    "build:ios": "npx eas-cli@latest build -p ios"
+    "build:ios": "npx eas-cli@latest build -p ios",
+    "test": "jest"
   },
-  "private": true
+  "private": true,
+  "jest": {
+    "preset": "jest-expo",
+    "moduleNameMapper": {
+      "^@/(.*)$": "<rootDir>/src/$1"
+    },
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "/android/",
+      "/build/"
+    ],
+    "setupFiles": [
+      "<rootDir>/jest.setup.js"
+    ],
+    "testTimeout": 30000
+  }
 }
