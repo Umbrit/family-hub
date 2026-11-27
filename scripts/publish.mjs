@@ -8,7 +8,7 @@
  * Everything goes to the gh-pages branch of the GitHub repo (free GitHub Pages).
  * Phones running the same runtimeVersion pick up the new code automatically.
  * When native code changes, bump RUNTIME_VERSION + FH_VERSION_CODE in app.config.ts,
- * build a new APK and upload it to a GitHub release (see README).
+ * build a new APK, copy it to ./family-hub.apk and run this script again.
  */
 import { execSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -39,12 +39,16 @@ rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 cpSync(join(ROOT, 'site'), OUT, { recursive: true });
 writeFileSync(join(OUT, '.nojekyll'), '');
+// the APK is served straight from the website
+const apk = join(ROOT, 'family-hub.apk');
+if (existsSync(apk)) cpSync(apk, join(OUT, 'family-hub.apk'));
+else console.warn('warning: family-hub.apk not found, the download button will not work');
 
 // version.json drives the in-app "new APK available" prompt
 const notes = process.env.FH_NOTES ?? '';
 writeFileSync(
   join(OUT, 'version.json'),
-  JSON.stringify({ versionCode, versionName, runtimeVersion: runtime, url: `https://github.com/Umbrit/family-hub/releases/latest/download/family-hub.apk`, notes }, null, 2),
+  JSON.stringify({ versionCode, versionName, runtimeVersion: runtime, url: `${SITE}/family-hub.apk`, notes }, null, 2),
 );
 
 if (!process.argv.includes('--no-ota')) {
