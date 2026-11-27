@@ -8,8 +8,8 @@ const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
 // Bump RUNTIME_VERSION only when native code changes (then ship a new APK);
 // JS-only changes go out silently as over-the-air updates for the same runtime.
 const RUNTIME_VERSION = '1';
-const VERSION_NAME = process.env.FH_VERSION_NAME ?? '1.0.0';
-const VERSION_CODE = Number(process.env.FH_VERSION_CODE ?? 1);
+const VERSION_NAME = process.env.FH_VERSION_NAME ?? '1.1.0';
+const VERSION_CODE = Number(process.env.FH_VERSION_CODE ?? 2);
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
