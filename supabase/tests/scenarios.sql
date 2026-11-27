@@ -1,0 +1,249 @@
+-- Family Hub backend scenario tests. Run with: ./supabase/tests/run.sh
+\set ON_ERROR_STOP on
+set client_min_messages = warning;
+
+-- ---------------------------------------------------------------- helpers
+create function t_user(p_name text) returns uuid language sql as $$
+  insert into auth.users (email, raw_user_meta_data)
+  values (lower(p_name) || '@example.com', jsonb_build_object('display_name', p_name)) returning id
+$$;
+create function t_as(p uuid) returns void language sql as $$
+  select set_config('request.jwt.claim.sub', p::text, false)
+$$;
+create function t_id(p_name text) returns uuid language sql security definer as $$
+  select id from profiles where display_name = p_name
+$$;
+-- report one batch for a user. points: (lat, lng, speed, seconds_ago)
+create function t_report(p_user text, p_pts double precision[][], p_batt real default null)
+returns void language plpgsql as $$
+declare arr jsonb := '[]'; i int;
+begin
+  for i in 1..array_length(p_pts, 1) loop
+    arr := arr || jsonb_build_object('lat', p_pts[i][1], 'lng', p_pts[i][2], 'accuracy', 10,
+                                     'speed', p_pts[i][3],
+                                     't', extract(epoch from now() - make_interval(secs => p_pts[i][4])) * 1000);
+  end loop;
+  perform t_as(t_id(p_user));
+  perform report_locations(arr, p_batt, false);
+end $$;
+-- straight-line drive: n points, step_sec apart, finishing end_ago seconds ago
+create function t_drive(p_user text, lat1 double precision, lng1 double precision,
+                        lat2 double precision, lng2 double precision,
+                        p_start_ago double precision, p_n int, p_step double precision,
+                        p_from int default 1, p_to int default null)
+returns void language plpgsql as $$
+declare pts double precision[][] := '{}'; i int; f double precision; spd double precision;
+begin
+  spd := distance_m(lat1, lng1, lat2, lng2) / ((p_n - 1) * p_step);
+  for i in p_from..coalesce(p_to, p_n) loop
+    f := (i - 1)::float / (p_n - 1);
+    pts := pts || array[[lat1 + (lat2 - lat1) * f, lng1 + (lng2 - lng1) * f,
+                         case when i = p_n then 0 else spd end, p_start_ago - (i - 1) * p_step]];
+  end loop;
+  perform t_report(p_user, pts);
+end $$;
+-- pretend the settle delay has passed, then run the cron job
+create function t_flush() returns int language plpgsql as $$
+begin
+  update place_events set created_at = created_at - interval '5 minutes' where status = 'pending';
+  return flush_place_events();
+end $$;
+create function t_notes(p_user text, p_kind text default 'place') returns text[] language sql as $$
+  select coalesce(array_agg(body order by created_at, body), '{}') from notifications
+  where user_id = t_id(p_user) and kind = p_kind
+$$;
+create function t_eq(p_label text, got anyelement, want anyelement) returns void language plpgsql as $$
+begin
+  if got is distinct from want then
+    raise exception 'FAIL %: got % want %', p_label, got, want;
+  end if;
+  raise notice 'ok  %', p_label;
+end $$;
+create function t_clear() returns void language sql as $$ delete from notifications; delete from net.sent; $$;
+
+set client_min_messages = notice;
+
+-- ---------------------------------------------------------------- setup
+-- Home (40.000,-75.000)  School 3.3 km north  Shop 2.5 km east  Park 2 km west
+do $$
+declare mom uuid := t_user('Mom'); c circles%rowtype;
+begin
+  perform t_user('Dad'); perform t_user('Ava'); perform t_user('Ben'); perform t_user('Stranger');
+  perform t_as(mom);
+  c := create_circle('The Smiths');
+  perform t_as(t_id('Dad')); perform join_circle(lower(c.invite_code));
+  perform t_as(t_id('Ava')); perform join_circle(c.invite_code);
+  perform t_as(t_id('Ben')); perform join_circle(c.invite_code);
+  perform t_as(t_id('Stranger')); perform create_circle('Other family');
+  perform t_as(mom);
+  insert into places (circle_id, name, lat, lng, radius, created_by) values
+    (c.id, 'Home',   40.000, -75.000, 150, mom),
+    (c.id, 'School', 40.030, -75.000, 150, mom),
+    (c.id, 'Shop',   40.000, -74.970, 150, mom),
+    (c.id, 'Park',   40.000, -75.0235, 150, mom);
+  perform t_eq('circle has 4 members', (select count(*)::int from circle_members where circle_id = c.id), 4);
+end $$;
+
+-- First fixes initialise silently (no "arrived" spam on install)
+select t_report('Dad', array[[40.0001, -75.0001, 0, 7200]]);
+select t_report('Mom', array[[40.0300, -75.0000, 0, 7200]]);
+select t_report('Ava', array[[40.0301, -75.0001, 0, 7200]]);
+select t_report('Ben', array[[40.1000, -75.1000, 0, 7200]], 0.5);
+select t_eq('first fixes create no events', (select count(*)::int from place_events), 0);
+
+-- ---------------------------------------------------------------- 1. together in a car
+-- Mom & Ava drive School -> Home in the same car. Dad is at home, Ben elsewhere.
+select t_drive('Mom', 40.0300, -75.0000, 40.0000, -75.0000, 6000, 12, 20);
+select t_drive('Ava', 40.0302, -75.0001, 40.0002, -75.0001, 5995, 12, 20);
+select t_eq('4 raw events (2 leave, 2 arrive)', (select count(*)::int from place_events), 4);
+select t_eq('flush sends exactly 2 grouped alerts', t_flush(), 2);
+select t_eq('Dad: one combined leave + one combined arrive', t_notes('Dad'),
+  array['Ava & Mom left School together', 'Ava & Mom arrived at Home together']);
+select t_eq('Ben gets the same two alerts', cardinality(t_notes('Ben')), 2);
+select t_eq('Mom is never told about Ava', cardinality(t_notes('Mom')), 0);
+select t_eq('Ava is never told about Mom', cardinality(t_notes('Ava')), 0);
+select t_eq('Stranger in another circle gets nothing', cardinality(t_notes('Stranger')), 0);
+select t_eq('pushes went to Expo', (select count(*)::int from net.sent), 0); -- no tokens registered yet
+
+-- Mom's drive ends after she sits still at home; Ava is recorded as passenger
+select t_report('Mom', array[[40.0000, -75.0000, 0, 5500]]);
+select t_report('Ava', array[[40.0002, -75.0001, 0, 5500]]);
+select t_eq('Mom trip saved with Ava as passenger',
+  (select passengers = array[t_id('Ava')] and status = 'done' and distance_m between 3000 and 3600
+   from trips where user_id = t_id('Mom') order by started_at desc limit 1), true);
+select t_eq('Mom no longer driving', (select is_driving from member_locations where user_id = t_id('Mom')), false);
+select t_clear();
+
+-- ---------------------------------------------------------------- 2. alone
+-- Dad drives Home -> Shop alone. Mom & Ava are home and DO get told (they're not with him).
+insert into push_tokens (token, user_id) values ('ExponentPushToken[mom]', t_id('Mom'));
+select t_drive('Dad', 40.0001, -75.0001, 40.0000, -74.9700, 5000, 10, 20);
+select t_eq('two alerts for Dad alone', t_flush(), 2);
+select t_eq('Mom told Dad left & arrived', t_notes('Mom'), array['Dad left Home', 'Dad arrived at Shop']);
+select t_eq('Ava told too', cardinality(t_notes('Ava')), 2);
+select t_eq('Dad not told about himself', cardinality(t_notes('Dad')), 0);
+select t_eq('push sent to Mom''s device', (select count(*)::int from net.sent, jsonb_array_elements(body) m
+                                          where m->>'to' = 'ExponentPushToken[mom]'), 2);
+select t_report('Dad', array[[40.0000, -74.9700, 0, 4500]]);
+select t_eq('Dad solo trip has no passengers',
+  (select passengers from trips where user_id = t_id('Dad') order by started_at desc limit 1), '{}'::uuid[]);
+select t_clear();
+
+-- ---------------------------------------------------------------- 3. same car, one phone lags
+-- Mom & Ava drive Home -> School. Ava's phone only uploads the first 9 points,
+-- the alert goes out, then Ava's arrival uploads 8 minutes later: must stay silent.
+select t_drive('Mom', 40.0000, -75.0000, 40.0300, -75.0000, 4000, 12, 20);
+select t_drive('Ava', 40.0002, -75.0001, 40.0302, -75.0001, 3995, 12, 20, 1, 9);
+select t_flush();
+select t_eq('Dad: grouped leave + arrive incl. lagging Ava', t_notes('Dad'),
+  array['Ava & Mom left Home together', 'Ava & Mom arrived at School together']);
+select t_drive('Ava', 40.0002, -75.0001, 40.0302, -75.0001, 3995, 12, 20, 10, 12);
+select t_eq('Ava late arrival event recorded', (select count(*)::int from place_events
+  where user_id = t_id('Ava') and event_type = 'arrive' and status = 'pending'), 1);
+select t_flush();
+select t_eq('late arrival suppressed, Dad still has 2 alerts', cardinality(t_notes('Dad')), 2);
+select t_eq('event marked suppressed', (select count(*)::int from place_events
+  where user_id = t_id('Ava') and status = 'suppressed'), 1);
+select t_clear();
+
+-- ---------------------------------------------------------------- 4. same moment, separate cars
+-- Mom (from School) and Dad (from Shop) pull into Home within a minute of each other.
+-- They see each other arrive, so neither is told; Ava (at School) and Ben are told once.
+select t_drive('Mom', 40.0300, -75.0000, 40.0000, -75.0000, 3000, 12, 20);
+select t_drive('Dad', 40.0000, -74.9700, 40.0000, -75.0000, 2980, 10, 25);
+select t_flush();
+select t_eq('Ava gets combined arrival', (select count(*)::int from notifications
+  where user_id = t_id('Ava') and body = 'Dad & Mom arrived at Home together'), 1);
+select t_eq('Mom not told about Dad arriving', (select count(*)::int from notifications
+  where user_id = t_id('Mom') and body like '%arrived at Home%'), 0);
+select t_eq('Dad not told about Mom arriving', (select count(*)::int from notifications
+  where user_id = t_id('Dad') and body like '%arrived at Home%'), 0);
+select t_clear();
+
+-- ---------------------------------------------------------------- 5. per-person place prefs
+select t_as(t_id('Dad'));
+insert into place_alert_prefs (user_id, place_id, subject_id, notify_arrive, notify_leave)
+values (t_id('Dad'), (select id from places where name = 'Park'), t_id('Ben'), false, true);
+select t_drive('Ben', 40.1000, -75.1000, 40.0000, -75.0235, 2000, 20, 30);
+select t_flush();
+select t_eq('Mom told Ben arrived at Park', t_notes('Mom'), array['Ben arrived at Park']);
+select t_eq('Dad muted Ben@Park arrivals', cardinality(t_notes('Dad')), 0);
+select t_clear();
+
+-- ---------------------------------------------------------------- 6. low battery
+select t_report('Ben', array[[40.0000, -75.0235, 0, 1000]], 0.12);
+select t_eq('low battery alert to family', t_notes('Mom', 'battery'), array['Ben''s phone is at 12%']);
+select t_report('Ben', array[[40.0000, -75.0235, 0, 900]], 0.10);
+select t_eq('low battery only alerts once', cardinality(t_notes('Mom', 'battery')), 1);
+select t_clear();
+
+-- ---------------------------------------------------------------- 7. GPS drift doesn't flap
+select t_report('Ben', array[[40.0015, -75.0235, 0, 800], [40.0000, -75.0235, 0, 790], [40.0016, -75.0235, 0, 780]]);
+select t_eq('drift at the edge produces no events', (select count(*)::int from place_events
+  where user_id = t_id('Ben') and status = 'pending'), 0);
+-- inaccurate fix far away doesn't trigger leave
+select report_locations(jsonb_build_array(jsonb_build_object('lat', 40.02, 'lng', -75.0235, 'accuracy', 900,
+  't', extract(epoch from now() - interval '700 seconds') * 1000)));
+select t_eq('inaccurate fix ignored for places', (select count(*)::int from place_events
+  where user_id = t_id('Ben') and status = 'pending'), 0);
+
+-- ---------------------------------------------------------------- 8. pause sharing
+update profiles set sharing_paused = true where id = t_id('Ben');
+select t_report('Ben', array[[41, -76, 0, 600]]);
+select t_eq('paused user location not stored',
+  (select lat from member_locations where user_id = t_id('Ben')) < 41, true);
+update profiles set sharing_paused = false where id = t_id('Ben');
+
+-- ---------------------------------------------------------------- 9. SOS / check-in / chat / ping
+select t_as(t_id('Ava'));
+select send_sos(40.03, -75.0, null);
+select t_eq('SOS reaches all 3 others', (select count(*)::int from notifications where kind = 'sos'), 3);
+select t_eq('SOS is urgent push', (select bool_and(m->>'channelId' = 'sos') from net.sent, jsonb_array_elements(body) m), true);
+select check_in((select circle_id from circle_members where user_id = t_id('Ava')), 40.03, -75.0, null);
+select t_eq('check-in reaches 3', (select count(*)::int from notifications where kind = 'checkin'), 3);
+update profiles set notify_chat = false where id = t_id('Ben');
+insert into messages (circle_id, user_id, body)
+values ((select circle_id from circle_members where user_id = t_id('Ava')), t_id('Ava'), 'Pick me up at 5?');
+select t_eq('chat push to opted-in members', (select count(*)::int from notifications where kind = 'chat'), 2);
+select ping_member(t_id('Mom'));
+select t_eq('ping reaches Mom', t_notes('Mom', 'ping'), array['Tap to check in and share where you are.']);
+select t_clear();
+
+-- ---------------------------------------------------------------- 10. row level security
+reset role;
+set role authenticated;
+select t_as(t_id('Stranger'));
+select t_eq('stranger sees only own location rows', (select count(*)::int from member_locations), 0);
+select t_eq('stranger sees no Smith places', (select count(*)::int from places), 0);
+select t_eq('stranger sees only own profile', (select count(*)::int from profiles), 1);
+select t_as(t_id('Dad'));
+select t_eq('Dad sees all 4 family locations', (select count(*)::int from member_locations), 4);
+select t_eq('Dad sees family chat', (select count(*)::int from messages) > 0, true);
+do $$ begin
+  insert into messages (circle_id, user_id, kind, body)
+  values ((select circle_id from circle_members limit 1), t_id('Dad'), 'sos', 'fake');
+  raise exception 'FAIL: forged SOS allowed';
+exception when insufficient_privilege or check_violation then raise notice 'ok  cannot forge SOS rows';
+end $$;
+do $$ begin
+  perform flush_place_events();
+  raise exception 'FAIL: app can call internal function';
+exception when insufficient_privilege then raise notice 'ok  internal functions not callable';
+end $$;
+do $$ begin
+  insert into member_locations (user_id, lat, lng, updated_at) values (t_id('Mom'), 0, 0, now());
+  raise exception 'FAIL: can spoof location';
+exception when insufficient_privilege then raise notice 'ok  cannot spoof another member''s location';
+end $$;
+reset role;
+
+-- ---------------------------------------------------------------- 11. leave / delete account
+select t_as(t_id('Ben'));
+select delete_account();
+select t_eq('Ben removed from circle', (select count(*)::int from circle_members cm join circles c on c.id = cm.circle_id
+  where c.name = 'The Smiths'), 3);
+select t_as(t_id('Stranger'));
+select leave_circle((select circle_id from circle_members where user_id = t_id('Stranger')));
+select t_eq('empty circle deleted', (select count(*)::int from circles where name = 'Other family'), 0);
+
+\echo ALL SCENARIOS PASSED
