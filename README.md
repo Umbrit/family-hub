@@ -39,32 +39,42 @@ Dad at home + Mom drives home alone → Dad is notified. This is covered by auto
 - **Maps**: MapLibre + [OpenFreeMap](https://openfreemap.org) (OpenStreetMap data). No API key, no account, no card.
 - **Alerts**: on Android the always-on location service checks for new family alerts every ~30 s and shows them as normal notifications, so **no Firebase or Expo account is needed**. If you later configure Expo push (`EAS_PROJECT_ID` + FCM), real push takes over automatically.
 
-## Completely free setup (Android APK)
+## Getting it (free, no setup)
 
-Costs nothing and needs no credit card anywhere.
+**Website:** <https://umbrit.github.io/family-hub>. Tap *Download for Android* and install.
+Open the app → create an account → **Start a new family** or enter a **6-digit family code**.
 
-### 1. Create your family's server (≈10 min, once)
-1. Sign up at <https://supabase.com> (free, no card) → **New project**. Pick a region near you and save the database password somewhere.
-2. Open **SQL Editor → New query**, paste the **entire** contents of `supabase/migrations/20261127000000_family_hub.sql`, click **Run**. It should say *Success*.
-3. **Authentication → Sign In / Providers → Email**: turn **off** "Confirm email" and save.
-   (Supabase's free built-in email only reaches your own team's addresses, so with confirmation on, family members couldn't finish signing up.)
-4. **Project Settings → API**: you'll need the **Project URL** and the **anon public** key (or **publishable** key).
+**Inviting family:** Map → *Invite family* → *Share invite link*. Tapping the link opens the app and joins them (or takes them to the download page first). Codes last 7 days; anyone in the family can get a new one.
 
-### 2. Install the app
-1. Copy `family-hub.apk` to your Android phone (USB, Google Drive, email to yourself…), then open it.
-2. Android asks to allow installing from that app ("Install unknown apps"). Allow it. If Play Protect warns that it doesn't recognise the developer, tap **More details → Install anyway**. That is expected for any app not from the Play Store.
-3. Open Family Hub → **Enter server details** → paste the Project URL and anon key → **Connect**.
-4. Create your account → **Create a new circle** → allow location **"Allow all the time"** and notifications.
-5. On phones with aggressive battery savers (Samsung, Xiaomi, OnePlus…): **Settings → Apps → Family Hub → Battery → Unrestricted**. Otherwise the phone may stop location sharing in the background.
+Tip for Samsung/Xiaomi/OnePlus phones: Settings → Apps → Family Hub → Battery → **Unrestricted**, so location keeps updating in the background.
 
-### 3. Add your family
-In the app: **Map → Invite family** (or More → Circle) → **Share invite**. The message contains the circle code and a **setup code**.
-Each family member installs the same APK, copies the message, opens the app and taps **Paste setup code**, then creates an account and joins with the circle code.
+## How it's hosted (all free tiers)
 
-### Updating the app later
-Updates must be signed with the same key. The key is in `credentials/` (not in git). **Back that folder up.** If it's lost, everyone has to uninstall and reinstall.
+| Piece | Where |
+|---|---|
+| Database, sign-in, alerts | Supabase project `kqwqbbtulmxiznullifs` (free plan, London) |
+| Website, APK download, update files | GitHub Pages: `gh-pages` branch of this repo |
+| Update check endpoint | Supabase edge function `supabase/functions/updates` |
+| Maps | OpenFreeMap (OpenStreetMap) |
 
-### Building the APK yourself
+The server address and public key are baked in at build time from `.env` (git-ignored). Secrets live in `credentials/` (git-ignored, **back it up**): the APK signing key and the database password.
+
+## Shipping updates
+
+**Most changes (JS/TS, screens, logic):** silent, nobody reinstalls.
+```bash
+node scripts/publish.mjs
+```
+Phones download the new code in the background and switch to it the next time the app is reopened.
+
+**Native changes (new native module, permissions, app.config plugins):**
+1. In `app.config.ts`, bump `RUNTIME_VERSION`, `VERSION_CODE` and `VERSION_NAME`.
+2. Build the APK (below) and copy it to `./family-hub.apk`.
+3. `FH_NOTES="What's new" node scripts/publish.mjs`. The app shows "Update available" → one tap to install.
+
+**Database changes:** run the SQL in Supabase's SQL editor (or the Management API) and add it to `supabase/migrations/`.
+
+### Building the APK
 Requires JDK 17+, the Android SDK (platform 37, build-tools 37, NDK 27.1) and Node 20+.
 ```bash
 npm install
@@ -72,15 +82,11 @@ npx expo prebuild --platform android --clean
 cd android && ./gradlew assembleRelease \
   $(grep -v '^#' ../credentials/keystore.properties | sed 's/^/-P/') \
   -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
-# → android/app/build/outputs/apk/release/app-release.apk
+cp app/build/outputs/apk/release/app-release.apk ../family-hub.apk
 ```
-To bake the server into the APK (so nobody has to enter it), create `.env` with `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` before building.
 
-### Password reset emails
-Supabase's built-in mailer only delivers to your own Supabase team's addresses. For "Forgot password" to work for everyone, add a free SMTP provider (e.g. Brevo or Resend free tier) under **Authentication → Emails → SMTP Settings**, and add `familyhub://**` under **Authentication → URL Configuration → Redirect URLs**. Until then, a family admin can reset a password in the Supabase dashboard (**Authentication → Users**).
-
-### Free-tier limits (plenty for a family)
-Supabase free: 500 MB database, 50k monthly users, 5 GB bandwidth/month. Location history is kept 30 days and drives 90 days, so a family of 6 uses roughly 50–100 MB. Free projects pause after 7 days with **no** activity. A family app reports location constantly, so it stays awake.
+### Free-tier limits
+Supabase free: 500 MB database, 5 GB bandwidth/month, 500k edge function calls/month. That's plenty for a family. Location history is kept 30 days, drives 90 days. Forgot-password emails need a free SMTP provider (Authentication → Emails → SMTP). Until then, reset a password in Supabase → Authentication → Users.
 
 ## Optional: iPhone / app stores (not free)
 iPhones can't install APKs. iOS needs the App Store or TestFlight (Apple Developer Program, $99/year). Play Store publishing is a one-time $25. For those, use EAS Build: `npx eas-cli@latest build --profile production`. Background location store-review notes: see PRIVACY.md and the Google Play "background location" declaration.
