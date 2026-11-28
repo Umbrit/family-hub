@@ -1,8 +1,9 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect } from 'react';
-import { ActivityIndicator, Alert, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 import { joinWithCode, setPendingCode } from '@/lib/invite';
 import { useColors } from '@/lib/theme';
+import { ui } from '@/lib/ui';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
 
@@ -28,9 +29,9 @@ export default function JoinLink() {
       if (res.circle) {
         await selectCircle(res.circle.id);
         await reload();
-        Alert.alert('Joined!', `You're now in ${res.circle.name}.`);
+        ui.toast(`You joined ${res.circle.name} 🎉`);
       } else {
-        Alert.alert('Could not join', res.error);
+        ui.error('Could not join', res.error);
       }
       router.replace('/');
     })();

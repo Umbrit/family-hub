@@ -2,11 +2,12 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { FamilyMap, type FamilyMapRef, type RegionInfo } from '@/components/FamilyMap';
 import { Avatar, Button, Card, Chip, Divider, Field, SectionTitle, type IconName } from '@/components/ui';
 import { distance } from '@/lib/format';
 import { errorMessage, supabase } from '@/lib/supabase';
+import { ui } from '@/lib/ui';
 import { PLACE_ICONS, useColors } from '@/lib/theme';
 import type { AlertPref } from '@/lib/types';
 import { useAuth } from '@/state/auth';
@@ -84,17 +85,17 @@ export default function PlaceEditor() {
     if (!search.trim()) return;
     try {
       const [hit] = await Location.geocodeAsync(search.trim());
-      if (!hit) return Alert.alert('Address not found', 'Try a fuller address, or move the map to the spot.');
+      if (!hit) return ui.error('Address not found', 'Try a fuller address, or move the map to the spot.');
       map.current?.focus({ lat: hit.latitude, lng: hit.longitude }, 16);
     } catch (e) {
-      Alert.alert('Search failed', errorMessage(e));
+      ui.error('Search failed', errorMessage(e));
     }
   };
 
   const save = async () => {
     if (!circle || !session) return;
-    if (!name.trim()) return Alert.alert('Give this place a name');
-    if (!haveCenter) return Alert.alert('Choose the spot', 'Search for an address or zoom the map in to the exact place.');
+    if (!name.trim()) return ui.error('Give this place a name');
+    if (!haveCenter) return ui.error('Choose the spot', 'Search for an address or zoom the map in to the exact place.');
     setBusy(true);
     const row = {
       name: name.trim(),
@@ -108,23 +109,23 @@ export default function PlaceEditor() {
       ? await supabase.from('places').insert({ ...row, circle_id: circle.id, created_by: session.user.id })
       : await supabase.from('places').update(row).eq('id', id);
     setBusy(false);
-    if (error) return Alert.alert('Could not save', errorMessage(error));
+    if (error) return ui.error('Could not save', errorMessage(error));
     router.back();
+    ui.toast(isNew ? `${name.trim()} added` : 'Place saved');
   };
 
-  const remove = () => {
-    Alert.alert('Delete place?', `Alerts for ${existing?.name} will stop for everyone.`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          const { error } = await supabase.from('places').delete().eq('id', id);
-          if (error) return Alert.alert('Could not delete', errorMessage(error));
-          router.back();
-        },
-      },
-    ]);
+  const remove = async () => {
+    const ok = await ui.confirm({
+      title: `Delete ${existing?.name ?? 'place'}?`,
+      message: 'Arrival and departure alerts for this place will stop for everyone.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (!ok) return;
+    const { error } = await supabase.from('places').delete().eq('id', id);
+    if (error) return ui.error('Could not delete', errorMessage(error));
+    router.back();
+    ui.toast('Place deleted');
   };
 
   const setPref = async (subject: string, field: 'notify_arrive' | 'notify_leave', value: boolean) => {
@@ -133,7 +134,7 @@ export default function PlaceEditor() {
     const next = { ...cur, [field]: value };
     setPrefs((p) => ({ ...p, [subject]: next }));
     const { error } = await supabase.from('place_alert_prefs').upsert(next);
-    if (error) Alert.alert('Could not save', errorMessage(error));
+    if (error) ui.error('Could not save', errorMessage(error));
   };
 
   const others = members.filter((m) => m.id !== session?.user.id);

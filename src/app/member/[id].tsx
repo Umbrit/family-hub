@@ -1,20 +1,22 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
 import * as Location from 'expo-location';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { FamilyMap, MapMarker, type FamilyMapRef } from '@/components/FamilyMap';
-import { Avatar, BatteryBadge, Button, Card, Chip, Divider, Empty, SectionTitle } from '@/components/ui';
+import { Avatar, BatteryBadge, Chip, Empty, SectionTitle, type IconName } from '@/components/ui';
 import { clockTime, dayLabel, distance, duration, joinNames, speed, timeAgo } from '@/lib/format';
 import { memberStatus } from '@/lib/status';
 import { errorMessage, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
 import type { PlaceEvent, Trip } from '@/lib/types';
+import { ui } from '@/lib/ui';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
 
 type Point = { lat: number; lng: number; recorded_at: string };
+type TimelineItem = { key: string; at: string; icon: IconName; tone: string; title: string; detail?: string; accent?: string };
 
 function dayRange(offset: number) {
   const start = new Date();
@@ -36,6 +38,7 @@ export default function MemberDetail() {
   const [path, setPath] = useState<Point[]>([]);
   const [trips, setTrips] = useState<Trip[]>([]);
   const [events, setEvents] = useState<PlaceEvent[]>([]);
+  const [loadingDay, setLoadingDay] = useState(true);
   const [address, setAddress] = useState<string | null>(null);
   const [pinging, setPinging] = useState(false);
   const isMe = id === session?.user.id;
@@ -50,6 +53,7 @@ export default function MemberDetail() {
 
   useEffect(() => {
     const { start, end } = dayRange(day);
+    setLoadingDay(true);
     Promise.all([
       supabase.from('location_history').select('lat,lng,recorded_at').eq('user_id', id).gte('recorded_at', start).lt('recorded_at', end).order('recorded_at').limit(5000),
       supabase.from('trips').select('*').eq('user_id', id).gte('started_at', start).lt('started_at', end).order('started_at', { ascending: false }),
@@ -59,41 +63,66 @@ export default function MemberDetail() {
       setPath(pts);
       setTrips((t.data ?? []) as Trip[]);
       setEvents((e.data ?? []) as PlaceEvent[]);
-      if (pts.length > 1) {
-        setTimeout(() => map.current?.fit(pts, { top: 40, left: 40, right: 40, bottom: 40 }), 250);
-      } else if (loc) {
-        map.current?.focus({ lat: loc.lat, lng: loc.lng }, 15);
-      }
+      setLoadingDay(false);
+      if (pts.length > 1) setTimeout(() => map.current?.fit(pts, { top: 50, left: 40, right: 40, bottom: 70 }), 250);
+      else if (loc) map.current?.focus({ lat: loc.lat, lng: loc.lng }, 15);
     });
   }, [id, day]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const status = useMemo(() => (m ? memberStatus(m, places) : null), [m, places]);
 
-  if (!m) return <Empty icon="person" title="Member not found" body="They may have left the circle." />;
+  const timeline = useMemo<TimelineItem[]>(() => {
+    const items: TimelineItem[] = [];
+    for (const t of trips) {
+      const pax = t.passengers.map((p) => memberById(p)?.display_name).filter((x): x is string => !!x);
+      items.push({
+        key: `t-${t.id}`,
+        at: t.started_at,
+        icon: 'car',
+        tone: c.primary,
+        title: t.status === 'active' ? 'Driving now' : `Drove ${distance(t.distance_m)}`,
+        detail: `${clockTime(t.started_at)} – ${t.ended_at ? clockTime(t.ended_at) : 'now'} · ${duration(t.started_at, t.ended_at)} · top ${speed(t.max_speed)}`,
+        accent: pax.length ? `With ${joinNames(pax)}` : undefined,
+      });
+    }
+    for (const e of events) {
+      const together = e.companions.filter((u) => u !== e.user_id).map((u) => memberById(u)?.display_name).filter((x): x is string => !!x);
+      const arrive = e.event_type === 'arrive';
+      items.push({
+        key: `e-${e.id}`,
+        at: e.occurred_at,
+        icon: arrive ? 'enter' : 'exit',
+        tone: arrive ? c.accent : c.warning,
+        title: `${arrive ? 'Arrived at' : 'Left'} ${placeById(e.place_id)?.name ?? 'a place'}`,
+        detail: clockTime(e.occurred_at),
+        accent: together.length ? `Together with ${joinNames(together)}` : undefined,
+      });
+    }
+    return items.sort((a, b) => b.at.localeCompare(a.at));
+  }, [trips, events, memberById, placeById, c.primary, c.accent, c.warning]);
+
+  if (!m) return <Empty icon="person" title="Person not found" body="They may have left the circle." />;
 
   const ping = async () => {
     setPinging(true);
     const { error } = await supabase.rpc('ping_member', { p_user: id });
     setPinging(false);
-    if (error) Alert.alert('Could not send', errorMessage(error));
-    else Alert.alert('Sent', `${m.display_name} was asked to check in.`);
+    if (error) ui.error('Could not send', errorMessage(error));
+    else ui.toast(`${m.display_name} was asked to check in`);
   };
 
   const directions = () => {
     if (!loc) return;
-    const url =
-      Platform.OS === 'ios'
-        ? `maps://?daddr=${loc.lat},${loc.lng}`
-        : `google.navigation:q=${loc.lat},${loc.lng}`;
-    Linking.openURL(url).catch(() => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${loc.lat},${loc.lng}`));
+    const url = Platform.OS === 'ios' ? `maps://?daddr=${loc.lat},${loc.lng}` : `google.navigation:q=${loc.lat},${loc.lng}`;
+    Linking.openURL(url).catch(() => Linking.openURL(`https://www.openstreetmap.org/directions?route=%3B${loc.lat}%2C${loc.lng}`));
   };
 
   const totalDriven = trips.reduce((s, t) => s + t.distance_m, 0);
 
   return (
-    <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
-      <Stack.Screen options={{ title: m.display_name }} />
-      <View style={{ height: 260 }}>
+    <ScrollView contentContainerStyle={{ paddingBottom: 40 }} style={{ backgroundColor: c.bg }}>
+      <Stack.Screen options={{ title: isMe ? 'You' : m.display_name }} />
+      <View style={{ height: 290 }}>
         <FamilyMap
           ref={map}
           style={StyleSheet.absoluteFill}
@@ -101,122 +130,133 @@ export default function MemberDetail() {
           places={places}
           path={path}
           pathColor={m.avatar_color}
+          attributionPosition={{ top: 8, right: 8 }}
         >
           {loc && day === 0 ? (
             <MapMarker coord={{ lat: loc.lat, lng: loc.lng }}>
-              <Avatar name={m.display_name} color={m.avatar_color} size={36} ring="#fff" />
+              <Avatar name={m.display_name} color={m.avatar_color} size={38} ring="#fff" />
             </MapMarker>
           ) : undefined}
         </FamilyMap>
       </View>
 
-      <View style={{ padding: 16 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 14 }}>
-          <Avatar name={m.display_name} color={m.avatar_color} size={56} />
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: c.text, fontSize: 22, fontWeight: '800' }}>{m.display_name}</Text>
-            <Text style={{ color: status?.tone === 'driving' ? c.primary : c.textMuted, marginTop: 2 }}>{status?.line}</Text>
-            {!!address && <Text style={{ color: c.textMuted, fontSize: 13, marginTop: 2 }}>{address}</Text>}
+      <View style={{ paddingHorizontal: 16 }}>
+        <View style={[styles.hero, { backgroundColor: c.card }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+            <View style={[styles.ring, { borderColor: status?.tone === 'driving' ? c.primary : loc?.place_id ? c.accent : c.border }]}>
+              <Avatar name={m.display_name} color={m.avatar_color} size={56} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: c.text, fontSize: 22, fontWeight: '800', letterSpacing: -0.3 }} numberOfLines={1}>
+                {m.display_name}
+              </Text>
+              <Text style={{ color: status?.tone === 'driving' ? c.primary : c.textMuted, marginTop: 2, fontWeight: '600' }} numberOfLines={1}>
+                {status?.line}
+              </Text>
+              {!!address && (
+                <Text style={{ color: c.textMuted, fontSize: 13, marginTop: 2 }} numberOfLines={1}>
+                  {address}
+                </Text>
+              )}
+            </View>
+            <BatteryBadge level={loc?.battery} charging={loc?.is_charging} />
           </View>
-          <BatteryBadge level={loc?.battery} charging={loc?.is_charging} />
+
+          {!isMe && (
+            <View style={styles.actions}>
+              <Action icon="hand-left" label="Ask to check in" onPress={ping} busy={pinging} />
+              <Action icon="navigate" label="Directions" onPress={directions} disabled={!loc} />
+              <Action icon="chatbubbles" label="Message" onPress={() => router.push('/(tabs)/chat')} />
+            </View>
+          )}
         </View>
 
-        {!isMe && (
-          <View style={{ flexDirection: 'row', gap: 10, marginBottom: 18 }}>
-            <Button title="Ask to check in" icon="hand-left" variant="secondary" onPress={ping} loading={pinging} style={{ flex: 1 }} />
-            <Button title="Directions" icon="navigate" variant="secondary" onPress={directions} disabled={!loc} style={{ flex: 1 }} />
+        {loc && (
+          <View style={styles.stats}>
+            <Stat icon="time" label="Updated" value={timeAgo(loc.updated_at)} />
+            <Stat icon="locate" label="Accuracy" value={loc.accuracy != null ? distance(loc.accuracy) : '—'} />
+            <Stat icon="speedometer" label="Speed" value={speed(loc.speed)} />
           </View>
         )}
 
-        {loc && (
-          <Card style={{ paddingVertical: 12 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-around' }}>
-              <Stat label="Updated" value={timeAgo(loc.updated_at)} />
-              <Stat label="Accuracy" value={loc.accuracy != null ? distance(loc.accuracy) : '—'} />
-              <Stat label="Speed" value={speed(loc.speed)} />
-            </View>
-          </Card>
-        )}
-
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4, marginBottom: 12 }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }} style={{ marginTop: 14, marginHorizontal: -16 }}>
+          <View style={{ width: 8 }} />
           {Array.from({ length: 7 }, (_, i) => (
             <Chip key={i} label={i === 0 ? 'Today' : i === 1 ? 'Yesterday' : dayLabel(dayRange(i).start).split(',')[0]} active={day === i} onPress={() => setDay(i)} />
           ))}
+          <View style={{ width: 8 }} />
         </ScrollView>
 
-        <SectionTitle>Drives{trips.length ? ` · ${trips.length} · ${distance(totalDriven)}` : ''}</SectionTitle>
-        {trips.length === 0 ? (
-          <Text style={{ color: c.textMuted, marginBottom: 16, marginLeft: 4 }}>No drives.</Text>
+        <SectionTitle>{trips.length ? `Timeline · ${trips.length} ${trips.length === 1 ? 'drive' : 'drives'} · ${distance(totalDriven)}` : 'Timeline'}</SectionTitle>
+        {loadingDay ? (
+          <ActivityIndicator color={c.primary} style={{ marginTop: 16 }} />
+        ) : timeline.length === 0 ? (
+          <View style={[styles.emptyDay, { backgroundColor: c.card }]}>
+            <Ionicons name="moon" size={20} color={c.textMuted} />
+            <Text style={{ color: c.textMuted, fontSize: 14 }}>No drives or place visits this day.</Text>
+          </View>
         ) : (
-          <Card>
-            {trips.map((t, i) => {
-              const pax = t.passengers.map((p) => memberById(p)?.display_name).filter((x): x is string => !!x);
-              return (
-                <View key={t.id}>
-                  {i > 0 && <Divider />}
-                  <View style={{ flexDirection: 'row', paddingVertical: 12, gap: 12 }}>
-                    <View style={[styles.tripIcon, { backgroundColor: c.primarySoft }]}>
-                      <Ionicons name="car" size={20} color={c.primary} />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ color: c.text, fontWeight: '700' }}>
-                        {clockTime(t.started_at)} – {t.ended_at ? clockTime(t.ended_at) : 'now'}
-                        {t.status === 'active' ? '  · driving' : ''}
-                      </Text>
-                      <Text style={{ color: c.textMuted, fontSize: 13, marginTop: 2 }}>
-                        {distance(t.distance_m)} · {duration(t.started_at, t.ended_at)} · top {speed(t.max_speed)}
-                      </Text>
-                      {pax.length > 0 && (
-                        <Text style={{ color: c.primary, fontSize: 13, marginTop: 2 }}>With {joinNames(pax)}</Text>
-                      )}
-                    </View>
+          <View style={[styles.timeline, { backgroundColor: c.card }]}>
+            {timeline.map((t, i) => (
+              <View key={t.key} style={styles.tlRow}>
+                <View style={{ alignItems: 'center', width: 36 }}>
+                  <View style={[styles.tlIcon, { backgroundColor: t.tone + '1F' }]}>
+                    <Ionicons name={t.icon} size={18} color={t.tone} />
                   </View>
+                  {i < timeline.length - 1 && <View style={[styles.tlLine, { backgroundColor: c.border }]} />}
                 </View>
-              );
-            })}
-          </Card>
-        )}
-
-        <SectionTitle>Places</SectionTitle>
-        {events.length === 0 ? (
-          <Text style={{ color: c.textMuted, marginLeft: 4 }}>No arrivals or departures.</Text>
-        ) : (
-          <Card>
-            {events.map((e, i) => {
-              const together = e.companions.filter((u) => u !== e.user_id).map((u) => memberById(u)?.display_name).filter((x): x is string => !!x);
-              return (
-                <View key={e.id}>
-                  {i > 0 && <Divider />}
-                  <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 12, gap: 12 }}>
-                    <Ionicons name={e.event_type === 'arrive' ? 'enter' : 'exit'} size={22} color={e.event_type === 'arrive' ? c.accent : c.warning} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ color: c.text, fontWeight: '600' }}>
-                        {e.event_type === 'arrive' ? 'Arrived at' : 'Left'} {placeById(e.place_id)?.name ?? 'a place'}
-                      </Text>
-                      {together.length > 0 && <Text style={{ color: c.textMuted, fontSize: 13 }}>with {joinNames(together)}</Text>}
-                    </View>
-                    <Text style={{ color: c.textMuted, fontSize: 13 }}>{clockTime(e.occurred_at)}</Text>
-                  </View>
+                <View style={{ flex: 1, paddingBottom: i < timeline.length - 1 ? 18 : 0 }}>
+                  <Text style={{ color: c.text, fontWeight: '700', fontSize: 15 }}>{t.title}</Text>
+                  {!!t.detail && <Text style={{ color: c.textMuted, fontSize: 13, marginTop: 2 }}>{t.detail}</Text>}
+                  {!!t.accent && <Text style={{ color: c.primary, fontSize: 13, marginTop: 2, fontWeight: '600' }}>{t.accent}</Text>}
                 </View>
-              );
-            })}
-          </Card>
+              </View>
+            ))}
+          </View>
         )}
       </View>
     </ScrollView>
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Action({ icon, label, onPress, disabled, busy }: { icon: IconName; label: string; onPress: () => void; disabled?: boolean; busy?: boolean }) {
   const c = useColors();
   return (
-    <View style={{ alignItems: 'center' }}>
-      <Text style={{ color: c.text, fontWeight: '700', fontSize: 15 }}>{value}</Text>
-      <Text style={{ color: c.textMuted, fontSize: 12, marginTop: 2 }}>{label}</Text>
+    <Pressable onPress={onPress} disabled={disabled || busy} style={({ pressed }) => [styles.action, { opacity: disabled ? 0.4 : pressed ? 0.7 : 1 }]}>
+      <View style={[styles.actionIcon, { backgroundColor: c.primarySoft }]}>
+        {busy ? <ActivityIndicator color={c.primary} /> : <Ionicons name={icon} size={22} color={c.primary} />}
+      </View>
+      <Text style={{ color: c.text, fontSize: 12.5, fontWeight: '700', textAlign: 'center' }} numberOfLines={2}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function Stat({ icon, label, value }: { icon: IconName; label: string; value: string }) {
+  const c = useColors();
+  return (
+    <View style={[styles.stat, { backgroundColor: c.card }]}>
+      <Ionicons name={icon} size={16} color={c.textMuted} />
+      <Text style={{ color: c.text, fontWeight: '800', fontSize: 15, marginTop: 6 }} numberOfLines={1}>
+        {value}
+      </Text>
+      <Text style={{ color: c.textMuted, fontSize: 12, marginTop: 1 }}>{label}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  tripIcon: { width: 38, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  hero: { borderRadius: 24, padding: 16, marginTop: -28, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 16, shadowOffset: { width: 0, height: 4 }, elevation: 4 },
+  ring: { borderWidth: 3, borderRadius: 34, padding: 2 },
+  actions: { flexDirection: 'row', justifyContent: 'space-around', marginTop: 16 },
+  action: { alignItems: 'center', gap: 6, width: 96 },
+  actionIcon: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
+  stats: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  stat: { flex: 1, borderRadius: 18, padding: 12 },
+  emptyDay: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 16, borderRadius: 18 },
+  timeline: { borderRadius: 20, padding: 16 },
+  tlRow: { flexDirection: 'row', gap: 12 },
+  tlIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  tlLine: { width: 2, flex: 1, marginTop: 4, borderRadius: 1 },
 });

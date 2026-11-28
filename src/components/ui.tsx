@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import type { ComponentProps, ReactNode } from 'react';
+import { useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -12,6 +12,7 @@ import {
   type TextInputProps,
   type ViewStyle,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { battery as fmtBattery, initials } from '@/lib/format';
 import { radius, useColors } from '@/lib/theme';
 
@@ -252,4 +253,163 @@ const styles = StyleSheet.create({
   emptyTitle: { fontSize: 18, fontWeight: '700', textAlign: 'center' },
   emptyBody: { fontSize: 15, textAlign: 'center', lineHeight: 21, marginBottom: 8 },
   chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill, borderWidth: 1 },
+  header: { flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 20, paddingBottom: 14 },
+  headerTitle: { fontSize: 30, fontWeight: '800', letterSpacing: -0.8 },
+  headerSub: { fontSize: 14, marginTop: 2, fontWeight: '500' },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 38, paddingHorizontal: 14, borderRadius: 19 },
+  badge: { position: 'absolute', top: 2, right: 2, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: '#EF4444', alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#fff' },
+  badgeText: { color: '#fff', fontSize: 10, fontWeight: '800' },
+  codeRow: { flexDirection: 'row', justifyContent: 'center', gap: 8, marginVertical: 8 },
+  codeBox: { width: 44, height: 56, borderRadius: 14, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  codeDigit: { fontSize: 26, fontWeight: '800' },
+  hiddenInput: { position: 'absolute', opacity: 0, width: 1, height: 1 },
 });
+
+/** Big page title used at the top of each tab. */
+export function ScreenHeader({ title, subtitle, right }: { title: string; subtitle?: string; right?: ReactNode }) {
+  const c = useColors();
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[styles.header, { paddingTop: insets.top + 12, backgroundColor: c.bg }]}>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.headerTitle, { color: c.text }]} numberOfLines={1}>
+          {title}
+        </Text>
+        {!!subtitle && (
+          <Text style={[styles.headerSub, { color: c.textMuted }]} numberOfLines={1}>
+            {subtitle}
+          </Text>
+        )}
+      </View>
+      {right ? <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>{right}</View> : null}
+    </View>
+  );
+}
+
+/** Compact pill button for headers and toolbars. */
+export function PillButton({
+  icon,
+  label,
+  onPress,
+  tone = 'soft',
+}: {
+  icon?: IconName;
+  label: string;
+  onPress: () => void;
+  tone?: 'soft' | 'solid' | 'danger';
+}) {
+  const c = useColors();
+  const bg = tone === 'solid' ? c.primary : tone === 'danger' ? c.danger : c.primarySoft;
+  const fg = tone === 'soft' ? c.primary : '#fff';
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [styles.pill, { backgroundColor: bg, opacity: pressed ? 0.8 : 1 }]}
+    >
+      {icon && <Ionicons name={icon} size={17} color={fg} />}
+      <Text style={{ color: fg, fontWeight: '800', fontSize: 14 }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** Round icon-only button. */
+export function IconButton({
+  icon,
+  onPress,
+  label,
+  size = 44,
+  color,
+  background,
+  badge,
+}: {
+  icon: IconName;
+  onPress: () => void;
+  label: string;
+  size?: number;
+  color?: string;
+  background?: string;
+  badge?: number;
+}) {
+  const c = useColors();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={6}
+      style={({ pressed }) => [
+        {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: background ?? c.card,
+          opacity: pressed ? 0.75 : 1,
+        },
+      ]}
+    >
+      <Ionicons name={icon} size={size * 0.48} color={color ?? c.primary} />
+      {!!badge && badge > 0 && (
+        <View style={styles.badge}>
+          <Text style={styles.badgeText}>{badge > 9 ? '9+' : badge}</Text>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
+/** Six boxes for a 6-digit family code. Calls onComplete when all digits are in. */
+export function CodeInput({
+  value,
+  onChange,
+  onComplete,
+  autoFocus,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  onComplete?: (v: string) => void;
+  autoFocus?: boolean;
+}) {
+  const c = useColors();
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const [focused, setFocused] = useState(false);
+  return (
+    <Pressable onPress={() => input.current?.focus()} style={styles.codeRow} accessibilityLabel="Family code">
+      {Array.from({ length: 6 }, (_, i) => {
+        const active = focused && i === Math.min(value.length, 5);
+        return (
+          <View
+            key={i}
+            style={[
+              styles.codeBox,
+              { backgroundColor: c.input, borderColor: active ? c.primary : value[i] ? c.border : 'transparent', marginLeft: i === 3 ? 14 : 0 },
+            ]}
+          >
+            <Text style={[styles.codeDigit, { color: c.text }]}>{value[i] ?? ''}</Text>
+          </View>
+        );
+      })}
+      <TextInput
+        ref={input}
+        value={value}
+        onChangeText={(t) => {
+          const v = t.replace(/[^0-9]/g, '').slice(0, 6);
+          onChange(v);
+          if (v.length === 6) onComplete?.(v);
+        }}
+        keyboardType="number-pad"
+        autoFocus={autoFocus}
+        maxLength={6}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        style={styles.hiddenInput}
+        caretHidden
+        textContentType="oneTimeCode"
+        autoComplete="one-time-code"
+      />
+    </Pressable>
+  );
+}

@@ -1,10 +1,11 @@
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, ScrollView, Text } from 'react-native';
+import { ScrollView, Text } from 'react-native';
 import { Button, Field } from '@/components/ui';
 import { errorMessage, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
+import { ui } from '@/lib/ui';
 
 export default function Forgot() {
   const c = useColors();
@@ -18,8 +19,8 @@ export default function Forgot() {
       redirectTo: Linking.createURL('/auth-callback', { queryParams: { next: 'reset' } }),
     });
     setBusy(false);
-    if (error) return Alert.alert('Could not send email', errorMessage(error));
-    Alert.alert('Email sent', 'Open the link in the email on this phone to choose a new password.');
+    if (error) return ui.error('Could not send email', errorMessage(error));
+    ui.notice('Email sent', 'Open the link in the email on this phone to choose a new password.', 'mail');
     router.back();
   };
 

@@ -1,10 +1,11 @@
 import * as Linking from 'expo-linking';
 import { Link, router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, Text } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, Text } from 'react-native';
 import { Button, Field } from '@/components/ui';
 import { errorMessage, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
+import { ui } from '@/lib/ui';
 
 export default function SignUp() {
   const c = useColors();
@@ -14,9 +15,9 @@ export default function SignUp() {
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
-    if (!name.trim()) return Alert.alert('What should your family call you?');
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return Alert.alert('Enter a valid email address');
-    if (password.length < 8) return Alert.alert('Password must be at least 8 characters');
+    if (!name.trim()) return ui.error('What should your family call you?');
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return ui.error('Enter a valid email address');
+    if (password.length < 8) return ui.error('Password must be at least 8 characters');
     setBusy(true);
     const { data, error } = await supabase.auth.signUp({
       email: email.trim(),
@@ -27,9 +28,9 @@ export default function SignUp() {
       },
     });
     setBusy(false);
-    if (error) return Alert.alert('Could not create account', errorMessage(error));
+    if (error) return ui.error('Could not create account', errorMessage(error));
     if (!data.session) {
-      Alert.alert('Check your email', `We sent a confirmation link to ${email.trim()}. Open it on this phone to finish.`);
+      ui.notice('Check your email', `We sent a confirmation link to ${email.trim()}. Open it on this phone to finish.`, 'mail');
       router.replace('/(auth)/sign-in');
     }
   };

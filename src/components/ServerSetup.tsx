@@ -1,10 +1,11 @@
 import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
 import { useEffect, useState } from 'react';
-import { Alert, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { errorMessage, parseSetupCode, saveServerConfig } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
+import { ui } from '@/lib/ui';
 import { Button, Card, Field } from './ui';
 
 const GUIDE_URL = 'https://supabase.com/dashboard/new';
@@ -24,7 +25,7 @@ export function ServerSetup({ onDone }: { onDone: () => void }) {
       await saveServerConfig(u, k);
       onDone();
     } catch (e) {
-      Alert.alert('Could not connect', errorMessage(e));
+      ui.error('Could not connect', errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -44,9 +45,10 @@ export function ServerSetup({ onDone }: { onDone: () => void }) {
     const text = await Clipboard.getStringAsync().catch(() => '');
     const cfg = parseSetupCode(text ?? '');
     if (!cfg) {
-      Alert.alert(
+      ui.notice(
         'No setup code found',
         'Copy the whole invite message your family sent you (it contains a line starting with FH1:), then tap Paste again.',
+        'clipboard',
       );
       return;
     }

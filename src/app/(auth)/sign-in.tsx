@@ -1,9 +1,10 @@
 import { Link } from 'expo-router';
 import { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, Text } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, Text } from 'react-native';
 import { Button, Field } from '@/components/ui';
 import { errorMessage, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
+import { ui } from '@/lib/ui';
 
 export default function SignIn() {
   const c = useColors();
@@ -12,11 +13,11 @@ export default function SignIn() {
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
-    if (!email.trim() || !password) return Alert.alert('Enter your email and password');
+    if (!email.trim() || !password) return ui.error('Enter your email and password');
     setBusy(true);
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
     setBusy(false);
-    if (error) Alert.alert('Could not sign in', errorMessage(error));
+    if (error) ui.error('Could not sign in', errorMessage(error));
   };
 
   return (

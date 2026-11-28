@@ -54,7 +54,7 @@ writeFileSync(
 if (!process.argv.includes('--no-ota')) {
   const dist = join(ROOT, 'build', 'ota');
   rmSync(dist, { recursive: true, force: true });
-  sh(`npx expo export --platform android --output-dir ${dist}`);
+  sh(`npx expo export --platform android --output-dir ${dist} --clear`);
   const meta = JSON.parse(readFileSync(join(dist, 'metadata.json'), 'utf8')).fileMetadata.android;
   const dest = join(OUT, 'updates', runtime, 'android');
   mkdirSync(dest, { recursive: true });

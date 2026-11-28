@@ -1,10 +1,13 @@
+import { Ionicons } from '@expo/vector-icons';
 import * as Application from 'expo-application';
 import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, Platform, ScrollView, Text, View } from 'react-native';
-import { Avatar, Card, Divider, Row, SectionTitle, ToggleRow } from '@/components/ui';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { CircleBadge } from '@/components/CircleMenu';
+import { MapTypeSheet } from '@/components/MapTypeSheet';
+import { Avatar, Card, Divider, Row, ScreenHeader, SectionTitle, ToggleRow } from '@/components/ui';
 import {
   getAndReportNow,
   getPermissionState,
@@ -14,8 +17,10 @@ import {
   stopSharing,
   type PermissionState,
 } from '@/lib/location';
+import { MAP_STYLES, useMapStyleId } from '@/lib/mapStyles';
 import { clearServerConfig, errorMessage, isBaked, makeSetupCode, serverConfig, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
+import { ui } from '@/lib/ui';
 import { checkForNewApk } from '@/lib/updates';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
@@ -25,9 +30,11 @@ const PRIVACY_URL = process.env.EXPO_PUBLIC_PRIVACY_URL;
 export default function Settings() {
   const c = useColors();
   const { profile, updateProfile, signOut, session } = useAuth();
-  const { circle, circles } = useFamily();
+  const { circle, circles, members } = useFamily();
+  const mapStyle = useMapStyleId();
   const [perm, setPerm] = useState<PermissionState>('undetermined');
   const [saver, setSaver] = useState(false);
+  const [mapSheet, setMapSheet] = useState(false);
 
   useEffect(() => {
     getPermissionState().then(setPerm);
@@ -42,11 +49,13 @@ export default function Settings() {
       if (on) {
         await startSharing();
         await getAndReportNow();
+        ui.toast('Location sharing is on');
       } else {
         await stopSharing();
+        ui.toast('Location sharing paused', 'info');
       }
     } catch (e) {
-      Alert.alert('Could not update', errorMessage(e));
+      ui.error('Could not update', errorMessage(e));
     }
   };
 
@@ -54,168 +63,201 @@ export default function Settings() {
     try {
       await updateProfile({ [field]: v });
     } catch (e) {
-      Alert.alert('Could not update', errorMessage(e));
+      ui.error('Could not update', errorMessage(e));
     }
   };
 
-  const deleteAccount = () =>
-    Alert.alert(
-      'Delete your account?',
-      'This permanently deletes your account, location history, trips and messages. This cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete forever',
-          style: 'destructive',
-          onPress: async () => {
-            await stopSharing().catch(() => undefined);
-            const { error } = await supabase.rpc('delete_account');
-            if (error) return Alert.alert('Could not delete account', errorMessage(error));
-            await signOut();
-          },
-        },
-      ],
-    );
+  const doSignOut = async () => {
+    if (await ui.confirm({ title: 'Sign out?', message: 'Your family will stop seeing your location on this phone.', confirmLabel: 'Sign out', icon: 'log-out' })) {
+      await signOut();
+    }
+  };
+
+  const deleteAccount = async () => {
+    const ok = await ui.confirm({
+      title: 'Delete your account?',
+      message: 'This permanently deletes your account, location history, drives and messages. It can’t be undone.',
+      confirmLabel: 'Delete forever',
+      destructive: true,
+    });
+    if (!ok) return;
+    await stopSharing().catch(() => undefined);
+    const { error } = await supabase.rpc('delete_account');
+    if (error) return ui.error('Could not delete account', errorMessage(error));
+    await signOut();
+  };
 
   const permText =
-    perm === 'granted' ? 'Always — working in the background' : perm === 'foreground-only' ? 'Only while using the app — tap to fix' : 'Off — tap to fix';
+    perm === 'granted' ? 'Always on, works in the background' : perm === 'foreground-only' ? 'Only while the app is open. Tap to fix' : 'Off. Tap to fix';
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
-      <Card style={{ paddingVertical: 4 }}>
-        <Row
-          title={profile.display_name}
-          subtitle={session?.user.email ?? ''}
-          onPress={() => router.push('/profile')}
-          right={<Avatar name={profile.display_name} color={profile.avatar_color} size={40} />}
-        />
-      </Card>
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <ScreenHeader title="Settings" />
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}>
+        <Pressable onPress={() => router.push('/profile')} style={({ pressed }) => [styles.profile, { backgroundColor: c.card, opacity: pressed ? 0.85 : 1 }]}>
+          <Avatar name={profile.display_name} color={profile.avatar_color} size={60} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: c.text, fontSize: 20, fontWeight: '800' }} numberOfLines={1}>
+              {profile.display_name}
+            </Text>
+            <Text style={{ color: c.textMuted, fontSize: 14, marginTop: 2 }} numberOfLines={1}>
+              {session?.user.email ?? ''}
+            </Text>
+          </View>
+          <View style={[styles.editPill, { backgroundColor: c.primarySoft }]}>
+            <Text style={{ color: c.primary, fontWeight: '800', fontSize: 13 }}>Edit</Text>
+          </View>
+        </Pressable>
 
-      <SectionTitle>Circle</SectionTitle>
-      <Card>
-        <Row icon="people" title={circle?.name ?? 'Circle'} subtitle={`${circles.length} circle${circles.length === 1 ? '' : 's'} · invite, members & more`} onPress={() => router.push('/circle')} />
-        <Divider />
-        <Row icon="notifications" title="Activity" subtitle="Arrivals, departures, SOS & check-ins" onPress={() => router.push('/activity')} />
-      </Card>
+        <SectionTitle>Circle</SectionTitle>
+        <Card>
+          <Pressable onPress={() => router.push('/circle')} style={({ pressed }) => [styles.circleRow, { opacity: pressed ? 0.6 : 1 }]}>
+            {circle && <CircleBadge circle={circle} size={40} />}
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: c.text, fontSize: 16, fontWeight: '700' }}>{circle?.name ?? 'Circle'}</Text>
+              <Text style={{ color: c.textMuted, fontSize: 13, marginTop: 2 }}>
+                {members.length} {members.length === 1 ? 'person' : 'people'}
+                {circles.length > 1 ? ` · ${circles.length} circles` : ' · invite & manage'}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={c.textMuted} />
+          </Pressable>
+          <Divider />
+          <Row icon="notifications" title="Activity" subtitle="Recent alerts & check-ins" onPress={() => router.push('/activity')} />
+        </Card>
 
-      <SectionTitle>Location</SectionTitle>
-      <Card>
-        <ToggleRow
-          icon="location"
-          title="Share my location"
-          subtitle={profile.sharing_paused ? 'Paused — your family sees "Location sharing paused"' : 'Your circle can see where you are'}
-          value={!profile.sharing_paused}
-          onChange={toggleSharing}
-        />
-        <Divider />
-        <Row
-          icon="shield-checkmark"
-          iconColor={perm === 'granted' ? c.accent : c.warning}
-          title="Location permission"
-          subtitle={permText}
-          onPress={perm === 'granted' ? undefined : () => Linking.openSettings()}
-        />
-        <Divider />
-        <ToggleRow
-          icon="leaf"
-          title="Battery saver"
-          subtitle="Less frequent updates. Alerts may be a little slower."
-          value={saver}
-          onChange={async (v) => {
-            setSaver(v);
-            await setBatterySaver(v);
-          }}
-        />
-        {Platform.OS === 'android' && (
+        <SectionTitle>Location</SectionTitle>
+        <Card>
+          <ToggleRow
+            icon="location"
+            title="Share my location"
+            subtitle={profile.sharing_paused ? 'Paused for now' : 'Your circle can see you'}
+            value={!profile.sharing_paused}
+            onChange={toggleSharing}
+          />
+          <Divider />
+          <Row
+            icon="shield-checkmark"
+            iconColor={perm === 'granted' ? c.accent : c.warning}
+            title="Location permission"
+            subtitle={permText}
+            onPress={perm === 'granted' ? undefined : () => Linking.openSettings()}
+          />
+          <Divider />
+          <ToggleRow
+            icon="leaf"
+            title="Battery saver"
+            subtitle="Fewer updates, slightly slower alerts"
+            value={saver}
+            onChange={async (v) => {
+              setSaver(v);
+              await setBatterySaver(v);
+              ui.toast(v ? 'Battery saver on' : 'Battery saver off', 'info');
+            }}
+          />
+          {Platform.OS === 'android' && (
+            <>
+              <Divider />
+              <Row
+                icon="battery-charging"
+                title="Keep running in background"
+                subtitle={'Set battery to “Unrestricted” for reliable alerts'}
+                onPress={() => Linking.openSettings()}
+              />
+            </>
+          )}
+        </Card>
+
+        <SectionTitle>Map</SectionTitle>
+        <Card>
+          <Row
+            icon="layers"
+            title="Map type"
+            subtitle={MAP_STYLES.find((s) => s.id === mapStyle)?.label}
+            onPress={() => setMapSheet(true)}
+          />
+        </Card>
+
+        <SectionTitle>Notify me about</SectionTitle>
+        <Card>
+          <Row icon="location" title="Arrivals & departures" subtitle="Choose per person in each place" onPress={() => router.push('/(tabs)/places')} />
+          <Divider />
+          <ToggleRow icon="battery-dead" title="Low battery" subtitle="When a phone drops below 15%" value={profile.notify_low_battery} onChange={toggle('notify_low_battery')} />
+          <Divider />
+          <ToggleRow icon="chatbubbles" title="Chat messages" value={profile.notify_chat} onChange={toggle('notify_chat')} />
+          <Divider />
+          <ToggleRow icon="car" title="Drive started" subtitle="When someone starts driving" value={profile.notify_drives} onChange={toggle('notify_drives')} />
+        </Card>
+
+        {!isBaked && (
           <>
-            <Divider />
-            <Row
-              icon="battery-charging"
-              title="Keep running in background"
-              subtitle={'Set battery usage to "Unrestricted" for reliable alerts'}
-              onPress={() => Linking.openSettings()}
-            />
+            <SectionTitle>Family server</SectionTitle>
+            <Card>
+              <Row icon="server" title="Connected server" subtitle={serverConfig()?.url.replace('https://', '') ?? 'Not connected'} />
+              <Divider />
+              <Row
+                icon="copy"
+                title="Copy setup code"
+                subtitle="Family members paste this on first launch"
+                onPress={async () => {
+                  const code = makeSetupCode();
+                  if (!code) return;
+                  await Clipboard.setStringAsync(code);
+                  ui.toast('Setup code copied');
+                }}
+              />
+              <Divider />
+              <Row
+                icon="swap-horizontal"
+                title="Use a different server"
+                onPress={async () => {
+                  const ok = await ui.confirm({
+                    title: 'Disconnect from this server?',
+                    message: 'You’ll be signed out. Your data stays on the server.',
+                    confirmLabel: 'Disconnect',
+                    destructive: true,
+                    icon: 'swap-horizontal',
+                  });
+                  if (!ok) return;
+                  await signOut();
+                  await clearServerConfig();
+                  ui.notice('Disconnected', 'Close and reopen Family Hub to connect to another server.', 'checkmark-circle');
+                }}
+              />
+            </Card>
           </>
         )}
-      </Card>
 
-      <SectionTitle>Notify me about</SectionTitle>
-      <Card>
-        <Row icon="location" title="Place arrivals & departures" subtitle="Choose per person in each place" onPress={() => router.push('/(tabs)/places')} />
-        <Divider />
-        <ToggleRow icon="battery-dead" title="Low battery" subtitle="When someone's phone drops below 15%" value={profile.notify_low_battery} onChange={toggle('notify_low_battery')} />
-        <Divider />
-        <ToggleRow icon="chatbubbles" title="Chat messages" value={profile.notify_chat} onChange={toggle('notify_chat')} />
-        <Divider />
-        <ToggleRow icon="car" title="Drive started" subtitle="When someone starts driving" value={profile.notify_drives} onChange={toggle('notify_drives')} />
-      </Card>
-
-      {!isBaked && (
-        <>
-          <SectionTitle>Family server</SectionTitle>
-          <Card>
-            <Row
-              icon="server"
-              title="Connected server"
-              subtitle={serverConfig()?.url.replace('https://', '') ?? 'Not connected'}
-            />
-            <Divider />
-            <Row
-              icon="copy"
-              title="Copy setup code"
-              subtitle="Family members paste this on first launch"
-              onPress={async () => {
-                const code = makeSetupCode();
-                if (!code) return;
-                await Clipboard.setStringAsync(code);
-                Alert.alert('Copied', 'Send it to your family along with the circle invite code.');
-              }}
-            />
-            <Divider />
-            <Row
-              icon="swap-horizontal"
-              title="Use a different server"
-              onPress={() =>
-                Alert.alert('Disconnect from this server?', 'You will be signed out. Your data stays on the server.', [
-                  { text: 'Cancel', style: 'cancel' },
-                  {
-                    text: 'Disconnect',
-                    style: 'destructive',
-                    onPress: async () => {
-                      await signOut();
-                      await clearServerConfig();
-                      Alert.alert('Disconnected', 'Close and reopen Family Hub to connect to another server.');
-                    },
-                  },
-                ])
-              }
-            />
-          </Card>
-        </>
-      )}
-
-      <SectionTitle>About</SectionTitle>
-      <Card>
-        <Row
-          icon="cloud-download"
-          title="Check for updates"
-          subtitle={`Version ${Application.nativeApplicationVersion ?? '1.0.0'} · updates install automatically`}
-          onPress={() => checkForNewApk(true)}
-        />
-        <Divider />
-        {!!PRIVACY_URL && (
-          <>
-            <Row icon="document-text" title="Privacy policy" onPress={() => Linking.openURL(PRIVACY_URL)} />
-            <Divider />
-          </>
-        )}
-        <Row icon="log-out" title="Sign out" onPress={() => Alert.alert('Sign out?', undefined, [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', onPress: signOut }])} />
-        <Divider />
-        <Row icon="trash" danger title="Delete account" onPress={deleteAccount} />
-      </Card>
-      <View style={{ alignItems: 'center', marginTop: 8 }}>
-        <Text style={{ color: c.textMuted, fontSize: 12 }}>Family Hub · Free forever, no ads, no selling your data</Text>
-      </View>
-    </ScrollView>
+        <SectionTitle>About</SectionTitle>
+        <Card>
+          <Row
+            icon="cloud-download"
+            title="Check for updates"
+            subtitle={`Version ${Application.nativeApplicationVersion ?? '1.0.0'} · updates install automatically`}
+            onPress={() => checkForNewApk(true)}
+          />
+          {!!PRIVACY_URL && (
+            <>
+              <Divider />
+              <Row icon="document-text" title="Privacy policy" onPress={() => Linking.openURL(PRIVACY_URL)} />
+            </>
+          )}
+          <Divider />
+          <Row icon="log-out" title="Sign out" onPress={doSignOut} />
+          <Divider />
+          <Row icon="trash" danger title="Delete account" onPress={deleteAccount} />
+        </Card>
+        <Text style={{ color: c.textMuted, fontSize: 12, textAlign: 'center', marginTop: 4 }}>
+          Family Hub · free forever · no ads · your data stays private
+        </Text>
+      </ScrollView>
+      <MapTypeSheet visible={mapSheet} onClose={() => setMapSheet(false)} />
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  profile: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 22, marginBottom: 8 },
+  editPill: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12 },
+  circleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+});

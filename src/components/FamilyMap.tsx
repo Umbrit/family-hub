@@ -13,11 +13,9 @@ import {
   type ViewStateChangeEvent,
 } from '@maplibre/maplibre-react-native';
 import { forwardRef, useImperativeHandle, useMemo, useRef, type ReactElement, type ReactNode } from 'react';
-import { useColorScheme, type NativeSyntheticEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { type NativeSyntheticEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { overlayColors, useResolvedMapStyle, type MapStyleId } from '@/lib/mapStyles';
 import type { Place } from '@/lib/types';
-
-const STYLE_LIGHT = 'https://tiles.openfreemap.org/styles/liberty';
-const STYLE_DARK = 'https://tiles.openfreemap.org/styles/dark';
 
 export type LatLng = { lat: number; lng: number };
 
@@ -38,6 +36,10 @@ type Props = {
   pathColor?: string;
   onRegionChanging?: (r: RegionInfo) => void;
   onRegionChanged?: (r: RegionInfo) => void;
+  /** force a map type for this map (defaults to the user's choice) */
+  mapType?: MapStyleId;
+  /** where the (required) map credits button sits; keep it clear of overlays */
+  attributionPosition?: { top?: number; bottom?: number; left?: number; right?: number };
   children?: ReactNode;
 };
 
@@ -59,10 +61,11 @@ function toRegion(e: NativeSyntheticEvent<ViewStateChangeEvent>): RegionInfo {
 }
 
 export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
-  { style, initial, showUser, places, path, pathColor = '#4F46E5', onRegionChanging, onRegionChanged, children },
+  { style, initial, showUser, places, path, pathColor = '#4F46E5', onRegionChanging, onRegionChanged, mapType, attributionPosition, children },
   ref,
 ) {
-  const dark = useColorScheme() === 'dark';
+  const { id: styleId, style: mapStyle } = useResolvedMapStyle(mapType);
+  const ov = overlayColors(styleId);
   const camera = useRef<CameraRef>(null);
 
   useImperativeHandle(ref, () => ({
@@ -106,11 +109,11 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
   return (
     <Map
       style={style ?? { flex: 1 }}
-      mapStyle={dark ? STYLE_DARK : STYLE_LIGHT}
+      mapStyle={mapStyle}
       logo={false}
       compass={false}
       attribution
-      attributionPosition={{ bottom: 8, left: 8 }}
+      attributionPosition={(attributionPosition ?? { bottom: 8, left: 8 }) as never}
       touchPitch={false}
       onRegionIsChanging={onRegionChanging ? (e) => onRegionChanging(toRegion(e)) : undefined}
       onRegionDidChange={onRegionChanged ? (e) => onRegionChanged(toRegion(e)) : undefined}
@@ -126,8 +129,8 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
       {showUser && <NativeUserLocation />}
       {places && places.length > 0 && (
         <GeoJSONSource id="fh-places" data={placeShapes}>
-          <Layer type="fill" id="fh-places-fill" paint={{ 'fill-color': '#4F46E5', 'fill-opacity': 0.14 }} />
-          <Layer type="line" id="fh-places-line" paint={{ 'line-color': '#4F46E5', 'line-width': 2, 'line-opacity': 0.7 }} />
+          <Layer type="fill" id="fh-places-fill" paint={{ 'fill-color': ov.fill }} />
+          <Layer type="line" id="fh-places-line" paint={{ 'line-color': ov.line, 'line-width': 2, 'line-dasharray': [2, 1.5] }} />
         </GeoJSONSource>
       )}
       {pathShape && (

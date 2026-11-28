@@ -2,13 +2,14 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Battery from 'expo-battery';
 import * as Linking from 'expo-linking';
 import { useEffect, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, Field, type IconName } from '@/components/ui';
 import { getPermissionState, requestPermissions, startSharing, type PermissionState } from '@/lib/location';
 import { getNotificationStatus, requestNotifications } from '@/lib/notifications';
 import { errorMessage, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
+import { ui } from '@/lib/ui';
 import type { Circle } from '@/lib/types';
 import { cleanCode, getPendingCode, joinWithCode } from '@/lib/invite';
 import { useAuth } from '@/state/auth';
@@ -39,7 +40,7 @@ function CircleStep() {
     setBusy(true);
     const { data, error } = await supabase.rpc('create_circle', { p_name: name.trim() });
     setBusy(false);
-    if (error) return Alert.alert('Could not create circle', errorMessage(error));
+    if (error) return ui.error('Could not create circle', errorMessage(error));
     await done(data as Circle);
   };
 
@@ -47,7 +48,7 @@ function CircleStep() {
     setBusy(true);
     const res = await joinWithCode(value);
     setBusy(false);
-    if (!res.circle) return Alert.alert('Could not join', res.error);
+    if (!res.circle) return ui.error('Could not join', res.error);
     await done(res.circle);
   };
 
@@ -154,11 +155,9 @@ function PermissionsStep() {
   const askLocation = async () => {
     if (loc === 'denied') return Linking.openSettings();
     if (Platform.OS === 'android' && loc === 'foreground-only') {
-      Alert.alert(
-        'One more step',
-        'On the next screen choose "Allow all the time" so your family still sees you when the app is closed.',
-        [{ text: 'Continue', onPress: async () => { await requestPermissions(); refresh(); } }],
-      );
+      await ui.notice('One more step', 'On the next screen choose “Allow all the time” so your family still sees you when the app is closed.', 'location');
+      await requestPermissions();
+      refresh();
       return;
     }
     setBusy(true);
@@ -175,16 +174,13 @@ function PermissionsStep() {
 
   const finish = async () => {
     if (loc === 'foreground-only' || loc === 'denied' || loc === 'undetermined') {
-      const go = await new Promise<boolean>((res) =>
-        Alert.alert(
-          'Background location is off',
-          'Without "Always" location, your family only sees you while Family Hub is open and arrival alerts won\'t work. Continue anyway?',
-          [
-            { text: 'Fix it', style: 'cancel', onPress: () => res(false) },
-            { text: 'Continue', onPress: () => res(true) },
-          ],
-        ),
-      );
+      const go = await ui.confirm({
+        title: 'Background location is off',
+        message: 'Without “Always” location your family only sees you while Family Hub is open, and arrival alerts won’t work.',
+        confirmLabel: 'Continue anyway',
+        cancelLabel: 'Fix it',
+        icon: 'location',
+      });
       if (!go) return;
     }
     await startSharing().catch(() => undefined);

@@ -1,9 +1,10 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, ScrollView, Text } from 'react-native';
+import { ScrollView, Text } from 'react-native';
 import { Button, Field } from '@/components/ui';
 import { errorMessage, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
+import { ui } from '@/lib/ui';
 
 export default function ResetPassword() {
   const c = useColors();
@@ -11,12 +12,12 @@ export default function ResetPassword() {
   const [busy, setBusy] = useState(false);
 
   const save = async () => {
-    if (pw.length < 8) return Alert.alert('Password must be at least 8 characters');
+    if (pw.length < 8) return ui.error('Password must be at least 8 characters');
     setBusy(true);
     const { error } = await supabase.auth.updateUser({ password: pw });
     setBusy(false);
-    if (error) return Alert.alert('Could not update password', errorMessage(error));
-    Alert.alert('Password updated');
+    if (error) return ui.error('Could not update password', errorMessage(error));
+    ui.toast('Password updated');
     router.replace('/');
   };
 

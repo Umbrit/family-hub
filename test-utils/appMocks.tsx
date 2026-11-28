@@ -64,7 +64,7 @@ jest.mock('@maplibre/maplibre-react-native', () => {
   const React = require('react');
   const { View } = require('react-native');
   const C = (p: any) => React.createElement(View, null, p.children);
-  return { Map: C, Camera: React.forwardRef(() => null), Marker: C, GeoJSONSource: C, Layer: () => null, NativeUserLocation: () => null };
+  return { Map: C, Camera: React.forwardRef(function Camera() { return null; }), Marker: C, GeoJSONSource: C, Layer: () => null, NativeUserLocation: () => null };
 });
 
 /** Fails the test on React loops / unhandled navigation, the things that crash release builds. */

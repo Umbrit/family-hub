@@ -1,10 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { getAndReportNow } from '@/lib/location';
 import { errorMessage, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
+import { ui } from '@/lib/ui';
+import { Sheet } from './Sheet';
 import { Button } from './ui';
 
 const SOS_COUNTDOWN = 5;
@@ -42,7 +44,7 @@ export function SosModal({ visible, onClose }: { visible: boolean; onClose: () =
         p_note: null,
       });
       if (error) {
-        Alert.alert('SOS failed to send', `${errorMessage(error)}\n\nIf you are in danger, call your local emergency number.`);
+        ui.notice('SOS failed to send', `${errorMessage(error)}\n\nIf you are in danger, call your local emergency number.`, 'alert-circle');
         onClose();
         return;
       }
@@ -80,6 +82,8 @@ export function SosModal({ visible, onClose }: { visible: boolean; onClose: () =
   );
 }
 
+const QUICK_NOTES = ['All good 👍', 'Made it safely', 'Running late', 'On my way home'];
+
 export function CheckInModal({ visible, circleId, onClose }: { visible: boolean; circleId: string | null; onClose: () => void }) {
   const c = useColors();
   const [note, setNote] = useState('');
@@ -96,31 +100,36 @@ export function CheckInModal({ visible, circleId, onClose }: { visible: boolean;
       p_note: note.trim() || null,
     });
     setBusy(false);
-    if (error) return Alert.alert('Could not check in', errorMessage(error));
+    if (error) return ui.error('Could not check in', errorMessage(error));
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
     setNote('');
     onClose();
+    ui.toast('Checked in. Your family has been told');
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} />
-      <View style={[styles.sheet, { backgroundColor: c.card }]}>
-        <View style={[styles.handle, { backgroundColor: c.border }]} />
-        <Text style={{ fontSize: 20, fontWeight: '800', color: c.text }}>Check in</Text>
-        <Text style={{ color: c.textMuted, marginTop: 4, marginBottom: 16 }}>Let your family know you&apos;re OK and where you are.</Text>
-        <TextInput
-          value={note}
-          onChangeText={setNote}
-          placeholder="Add a note (optional) — e.g. Made it to practice!"
-          placeholderTextColor={c.textMuted}
-          style={[styles.note, { backgroundColor: c.input, color: c.text }]}
-          maxLength={200}
-        />
-        <Button title="Check in" icon="checkmark-circle" onPress={send} loading={busy} />
-        <Button title="Cancel" variant="ghost" onPress={onClose} style={{ marginTop: 6 }} />
+    <Sheet visible={visible} onClose={onClose} title="Check in" subtitle="Let your family know you’re OK, with your location.">
+      <View style={styles.chips}>
+        {QUICK_NOTES.map((q) => (
+          <Pressable
+            key={q}
+            onPress={() => setNote(q)}
+            style={[styles.chip, { backgroundColor: note === q ? c.primary : c.input }]}
+          >
+            <Text style={{ color: note === q ? '#fff' : c.text, fontWeight: '600', fontSize: 14 }}>{q}</Text>
+          </Pressable>
+        ))}
       </View>
-    </Modal>
+      <TextInput
+        value={note}
+        onChangeText={setNote}
+        placeholder="Or write a note…"
+        placeholderTextColor={c.textMuted}
+        style={[styles.note, { backgroundColor: c.input, color: c.text }]}
+        maxLength={200}
+      />
+      <Button title="Check in" icon="checkmark-circle" onPress={send} loading={busy} />
+    </Sheet>
   );
 }
 
@@ -131,8 +140,7 @@ const styles = StyleSheet.create({
   sosBody: { color: '#FEE2E2', fontSize: 16, textAlign: 'center', lineHeight: 23, marginTop: 8 },
   sosCancel: { marginTop: 40, backgroundColor: '#fff', paddingHorizontal: 48, paddingVertical: 16, borderRadius: 999 },
   sosCancelText: { color: '#DC2626', fontSize: 18, fontWeight: '800' },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
-  sheet: { padding: 20, paddingBottom: 36, borderTopLeftRadius: 24, borderTopRightRadius: 24 },
-  handle: { width: 40, height: 5, borderRadius: 3, alignSelf: 'center', marginBottom: 14 },
-  note: { borderRadius: 12, padding: 14, fontSize: 16, marginBottom: 14 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
+  chip: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999 },
+  note: { borderRadius: 14, paddingHorizontal: 14, height: 50, fontSize: 16, marginBottom: 14 },
 });

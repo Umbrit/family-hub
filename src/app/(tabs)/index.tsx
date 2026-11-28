@@ -1,48 +1,48 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActionSheetIOS,
-  Alert,
-  LayoutAnimation,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { CircleBadge, CircleMenu } from '@/components/CircleMenu';
 import { FamilyMap, MapMarker, type FamilyMapRef } from '@/components/FamilyMap';
+import { MapTypeSheet } from '@/components/MapTypeSheet';
 import { MemberMarker } from '@/components/MemberMarker';
 import { CheckInModal, SosModal } from '@/components/SafetySheets';
-import { Avatar, BatteryBadge, type IconName } from '@/components/ui';
+import { Avatar, BatteryBadge, IconButton, PillButton, type IconName } from '@/components/ui';
+import { distance, haversine } from '@/lib/format';
 import { getAndReportNow } from '@/lib/location';
 import { memberStatus, STALE_MS } from '@/lib/status';
 import { supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
+import type { Member } from '@/lib/types';
+import { ui } from '@/lib/ui';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
+
+const ROW = 74;
+const HEADER = 92;
+const PEEK = HEADER + ROW * 2 - 8;
 
 export default function MapScreen() {
   const c = useColors();
   const insets = useSafeAreaInsets();
   const { session } = useAuth();
-  const { circle, circles, members, places, selectCircle } = useFamily();
+  const { circle, members, places } = useFamily();
   const map = useRef<FamilyMapRef>(null);
   const params = useLocalSearchParams<{ checkin?: string }>();
-  const [expanded, setExpanded] = useState(false);
+  const [screenH, setScreenH] = useState(0);
+  const [menu, setMenu] = useState(false);
+  const [mapType, setMapType] = useState(false);
   const [sos, setSos] = useState(false);
   const [checkIn, setCheckIn] = useState(false);
   const [unread, setUnread] = useState(0);
   const [now, setNow] = useState(() => Date.now());
-  const fitted = useRef(false);
+  const fitted = useRef<string | null>(null);
 
   useEffect(() => {
     if (params.checkin === '1') setCheckIn(true);
   }, [params.checkin]);
 
-  // refresh "x min ago" labels
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(t);
@@ -57,7 +57,7 @@ export default function MapScreen() {
         .select('id', { count: 'exact', head: true })
         .eq('user_id', session.user.id)
         .eq('read', false)
-        .then(({ count }) => setUnread(count ?? 0));
+        .then(({ count }: { count: number | null }) => setUnread(count ?? 0));
     load();
     const ch = supabase
       .channel('notif-badge')
@@ -68,64 +68,96 @@ export default function MapScreen() {
     };
   }, [session]);
 
+  const me = members.find((m) => m.id === session?.user.id);
   const located = useMemo(() => members.filter((m) => m.location && !m.sharing_paused), [members]);
+  // you first, then everyone else by most recently updated
+  const sorted = useMemo(
+    () =>
+      [...members].sort((a, b) =>
+        a.id === me?.id ? -1 : b.id === me?.id ? 1 : (b.location?.updated_at ?? '').localeCompare(a.location?.updated_at ?? ''),
+      ),
+    [members, me?.id],
+  );
 
   const fitAll = useCallback(() => {
-    const coords = located.map((m) => ({ lat: m.location!.lat, lng: m.location!.lng }));
-    map.current?.fit(coords, { top: 140, right: 80, bottom: expanded ? 440 : 270, left: 60 });
-  }, [located, expanded]);
+    map.current?.fit(
+      located.map((m) => ({ lat: m.location!.lat, lng: m.location!.lng })),
+      { top: insets.top + 90, right: 80, bottom: PEEK + 40, left: 50 },
+    );
+  }, [located, insets.top]);
 
+  // frame everyone once per circle
   useEffect(() => {
-    if (!fitted.current && located.length > 0) {
-      fitted.current = true;
-      setTimeout(fitAll, 300);
+    if (circle && fitted.current !== circle.id && located.length > 0) {
+      fitted.current = circle.id;
+      setTimeout(fitAll, 350);
     }
-  }, [located.length, fitAll]);
-
-  const focus = (lat: number, lng: number) => {
-    map.current?.focus({ lat, lng }, 15);
-  };
+  }, [circle, located.length, fitAll]);
 
   const recenterMe = async () => {
-    const me = members.find((m) => m.id === session?.user.id)?.location;
-    if (me) focus(me.lat, me.lng);
+    if (me?.location) map.current?.focus({ lat: me.location.lat, lng: me.location.lng }, 15);
     const fresh = await getAndReportNow();
-    if (fresh) focus(fresh.coords.latitude, fresh.coords.longitude);
-    else if (!me) Alert.alert('Location unavailable', 'Allow location access in Settings to see yourself on the map.');
+    if (fresh) map.current?.focus({ lat: fresh.coords.latitude, lng: fresh.coords.longitude }, 15);
+    else if (!me?.location) ui.error('Location unavailable', 'Allow location access in Settings to see yourself.');
   };
 
-  const switchCircle = () => {
-    const names = [...circles.map((x) => x.name), 'Manage circles', 'Cancel'];
-    const handle = (i: number) => {
-      if (i < circles.length) {
-        fitted.current = false;
-        selectCircle(circles[i].id);
-      } else if (i === circles.length) router.push('/circle');
-    };
-    if (Platform.OS === 'ios') {
-      ActionSheetIOS.showActionSheetWithOptions({ options: names, cancelButtonIndex: names.length - 1, title: 'Switch circle' }, handle);
-    } else {
-      Alert.alert('Switch circle', undefined, [
-        ...circles.map((x, i) => ({ text: (x.id === circle?.id ? '✓ ' : '') + x.name, onPress: () => handle(i) })),
-        { text: 'Manage circles', onPress: () => handle(circles.length) },
-        { text: 'Cancel', style: 'cancel' as const },
-      ]);
-    }
-  };
+  // ---------- draggable people panel ----------
+  const expandedH = Math.max(PEEK + 80, Math.min(screenH * 0.74, HEADER + ROW * (members.length + 1) + 24));
+  const travel = Math.max(0, expandedH - PEEK);
+  const [y] = useState(() => new Animated.Value(10_000)); // positioned once layout is known
+  const pos = useRef({ open: false, travel: 0, start: 0 });
 
-  const toggle = () => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setExpanded((e) => !e);
-  };
+  useEffect(() => {
+    pos.current.travel = travel;
+    if (!screenH) return;
+    y.setValue(pos.current.open ? 0 : travel);
+  }, [screenH, travel, y]);
+
+  const snap = useCallback(
+    (open: boolean) => {
+      pos.current.open = open;
+      Animated.spring(y, { toValue: open ? 0 : pos.current.travel, useNativeDriver: true, damping: 24, stiffness: 240, mass: 0.9 }).start();
+    },
+    [y],
+  );
+
+  const pan = useMemo(
+    () =>
+      // eslint-disable-next-line react-hooks/refs -- gesture callbacks only run on touch, never during render
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dy) > 6 && Math.abs(g.dy) > Math.abs(g.dx),
+        onPanResponderGrant: () => {
+          y.stopAnimation((v) => (pos.current.start = v));
+        },
+        onPanResponderMove: (_e, g) => y.setValue(Math.min(pos.current.travel, Math.max(0, pos.current.start + g.dy))),
+        onPanResponderRelease: (_e, g) => {
+          const end = pos.current.start + g.dy;
+          snap(g.vy < -0.5 ? true : g.vy > 0.5 ? false : end < pos.current.travel / 2);
+        },
+      }),
+    [y, snap],
+  );
+  const togglePanel = useCallback(() => snap(!pos.current.open), [snap]);
+
+  const controlsOpacity = useMemo(
+    () => y.interpolate({ inputRange: [0, Math.max(1, travel)], outputRange: [0, 1], extrapolate: 'clamp' }),
+    [y, travel],
+  );
+  const summary = useMemo(() => {
+    const driving = members.filter((m) => m.location?.is_driving && !m.sharing_paused).length;
+    const bits = [`${members.length} ${members.length === 1 ? 'person' : 'people'}`];
+    if (driving) bits.push(`${driving} driving`);
+    return bits.join(' · ');
+  }, [members]);
 
   return (
-    <View style={{ flex: 1 }}>
-      <FamilyMap ref={map} style={StyleSheet.absoluteFill} showUser places={places}>
+    <View style={{ flex: 1, backgroundColor: c.bg }} onLayout={(e) => setScreenH(e.nativeEvent.layout.height)}>
+      <FamilyMap ref={map} style={StyleSheet.absoluteFill} showUser places={places} attributionPosition={{ top: insets.top + 64, left: 18 }}>
         {places.map((p) => (
-          <MapMarker key={`p-${p.id}`} coord={{ lat: p.lat, lng: p.lng }}>
-            <Pressable onPress={() => router.push({ pathname: '/place/[id]', params: { id: p.id } })} style={styles.placePin}>
-              <Ionicons name={p.icon as IconName} size={14} color="#fff" />
-            </Pressable>
+          <MapMarker key={`p-${p.id}`} coord={{ lat: p.lat, lng: p.lng }} onPress={() => router.push({ pathname: '/place/[id]', params: { id: p.id } })}>
+            <View style={[styles.placePin, { backgroundColor: c.primary }]}>
+              <Ionicons name={p.icon as IconName} size={13} color="#fff" />
+            </View>
           </MapMarker>
         ))}
         {located.map((m) => (
@@ -139,124 +171,163 @@ export default function MapScreen() {
       </FamilyMap>
 
       {/* top bar */}
-      <View style={[styles.top, { top: insets.top + 8 }]}>
-        <Pressable onPress={switchCircle} style={[styles.circlePill, { backgroundColor: c.card }]}>
-          <Text style={{ color: c.text, fontWeight: '800', fontSize: 16, maxWidth: 200 }} numberOfLines={1}>
+      <View style={[styles.top, { top: insets.top + 8 }]} pointerEvents="box-none">
+        <Pressable
+          onPress={() => setMenu(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Switch circle"
+          style={({ pressed }) => [styles.circlePill, { backgroundColor: c.card, opacity: pressed ? 0.85 : 1 }]}
+        >
+          {circle && <CircleBadge circle={circle} size={30} />}
+          <Text style={[styles.circleName, { color: c.text }]} numberOfLines={1}>
             {circle?.name ?? 'Family'}
           </Text>
-          <Ionicons name="chevron-down" size={18} color={c.textMuted} style={{ marginLeft: 4 }} />
+          <Ionicons name="chevron-down" size={18} color={c.textMuted} />
         </Pressable>
-        <Pressable onPress={() => router.push('/activity')} style={[styles.roundBtn, { backgroundColor: c.card }]}>
-          <Ionicons name="notifications" size={22} color={c.primary} />
-          {unread > 0 && (
-            <View style={styles.dot}>
-              <Text style={styles.dotText}>{unread > 9 ? '9+' : unread}</Text>
+        <View style={styles.shadow}>
+          <IconButton icon="notifications" label="Activity" onPress={() => router.push('/activity')} badge={unread} size={48} />
+        </View>
+      </View>
+
+      {/* map controls (fade out when the panel is expanded) */}
+      <Animated.View
+        pointerEvents="box-none"
+        style={[styles.controls, { bottom: expandedH + 14, opacity: controlsOpacity, transform: [{ translateY: y }] }]}
+      >
+        <View style={[styles.stack, { backgroundColor: c.card }]}>
+          <StackBtn icon="layers" label="Map type" onPress={() => setMapType(true)} />
+          <View style={[styles.stackSep, { backgroundColor: c.border }]} />
+          <StackBtn icon="people" label="Show everyone" onPress={fitAll} />
+          <View style={[styles.stackSep, { backgroundColor: c.border }]} />
+          <StackBtn icon="locate" label="My location" onPress={recenterMe} />
+        </View>
+      </Animated.View>
+
+      {/* people panel */}
+      <Animated.View style={[styles.panel, { height: expandedH, backgroundColor: c.card, transform: [{ translateY: y }] }]}>
+        <View {...pan.panHandlers}>
+          <Pressable onPress={togglePanel} style={styles.grab} accessibilityLabel="Show or hide people">
+            <View style={[styles.handle, { backgroundColor: c.border }]} />
+          </Pressable>
+          <View style={styles.panelHead}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.panelTitle, { color: c.text }]}>People</Text>
+              <Text style={{ color: c.textMuted, fontSize: 13, marginTop: 1 }} numberOfLines={1}>
+                {summary}
+              </Text>
             </View>
-          )}
-        </Pressable>
-      </View>
-
-      {/* side controls */}
-      <View style={[styles.side, { bottom: expanded ? 440 : 250 }]}>
-        <FloatBtn icon="people" onPress={fitAll} label="Show everyone" />
-        <FloatBtn icon="navigate" onPress={recenterMe} label="My location" />
-        <FloatBtn icon="checkmark-done" onPress={() => setCheckIn(true)} label="Check in" />
-        <Pressable accessibilityLabel="SOS" onPress={() => setSos(true)} style={[styles.sos]}>
-          <Text style={styles.sosText}>SOS</Text>
-        </Pressable>
-      </View>
-
-      {/* members panel */}
-      <View style={[styles.panel, { backgroundColor: c.card, height: expanded ? 430 : 240 }]}>
-        <Pressable onPress={toggle} style={styles.handleArea}>
-          <View style={[styles.handle, { backgroundColor: c.border }]} />
-          <Text style={{ color: c.text, fontWeight: '800', fontSize: 17 }}>
-            {members.length} {members.length === 1 ? 'member' : 'members'}
-          </Text>
-          <Ionicons name={expanded ? 'chevron-down' : 'chevron-up'} size={18} color={c.textMuted} />
-        </Pressable>
-        <ScrollView contentContainerStyle={{ paddingBottom: 12 }}>
-          {members.map((m) => {
-            const st = memberStatus(m, places, now);
-            return (
-              <Pressable
-                key={m.id}
-                onPress={() => (m.location ? focus(m.location.lat, m.location.lng) : null)}
-                onLongPress={() => router.push({ pathname: '/member/[id]', params: { id: m.id } })}
-                style={({ pressed }) => [styles.memberRow, { opacity: pressed ? 0.6 : 1 }]}
-              >
-                <Avatar name={m.display_name} color={m.avatar_color} size={46} />
-                <View style={{ flex: 1, marginLeft: 12 }}>
-                  <Text style={{ color: c.text, fontWeight: '700', fontSize: 16 }}>
-                    {m.display_name}
-                    {m.id === session?.user.id ? ' (you)' : ''}
-                  </Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
-                    {st.tone === 'driving' && <Ionicons name="car" size={14} color={c.primary} style={{ marginRight: 4 }} />}
-                    <Text
-                      style={{ color: st.tone === 'driving' ? c.primary : c.textMuted, fontSize: 14, flexShrink: 1 }}
-                      numberOfLines={1}
-                    >
-                      {st.line}
-                    </Text>
-                  </View>
-                </View>
-                <BatteryBadge level={m.location?.battery} charging={m.location?.is_charging} />
-                <Pressable
-                  hitSlop={10}
-                  onPress={() => router.push({ pathname: '/member/[id]', params: { id: m.id } })}
-                  style={{ marginLeft: 10 }}
-                >
-                  <Ionicons name="chevron-forward" size={18} color={c.textMuted} />
-                </Pressable>
-              </Pressable>
-            );
-          })}
-          <Pressable onPress={() => router.push('/circle')} style={styles.memberRow}>
-            <View style={[styles.addIcon, { backgroundColor: c.primarySoft }]}>
+            <PillButton icon="checkmark-done" label="Check in" onPress={() => setCheckIn(true)} />
+            <Pressable
+              onPress={() => setSos(true)}
+              accessibilityRole="button"
+              accessibilityLabel="SOS"
+              style={({ pressed }) => [styles.sos, { opacity: pressed ? 0.85 : 1 }]}
+            >
+              <Text style={styles.sosText}>SOS</Text>
+            </Pressable>
+          </View>
+        </View>
+        <ScrollView contentContainerStyle={{ paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
+          {sorted.map((m) => (
+            <PersonRow key={m.id} m={m} isMe={m.id === me?.id} me={me} now={now} places={places} />
+          ))}
+          <Pressable onPress={() => setMenu(true)} style={({ pressed }) => [styles.row, { opacity: pressed ? 0.6 : 1 }]}>
+            <View style={[styles.addIcon, { borderColor: c.primary }]}>
               <Ionicons name="person-add" size={20} color={c.primary} />
             </View>
-            <Text style={{ color: c.primary, fontWeight: '700', fontSize: 16, marginLeft: 12 }}>Invite family</Text>
+            <Text style={{ color: c.primary, fontWeight: '700', fontSize: 16, marginLeft: 14 }}>Invite family</Text>
           </Pressable>
         </ScrollView>
-      </View>
+      </Animated.View>
 
+      <CircleMenu visible={menu} onClose={() => setMenu(false)} />
+      <MapTypeSheet visible={mapType} onClose={() => setMapType(false)} />
       <SosModal visible={sos} onClose={() => setSos(false)} />
       <CheckInModal visible={checkIn} circleId={circle?.id ?? null} onClose={() => setCheckIn(false)} />
     </View>
   );
 }
 
-function FloatBtn({ icon, onPress, label }: { icon: IconName; onPress: () => void; label: string }) {
+function StackBtn({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
   const c = useColors();
   return (
-    <Pressable accessibilityLabel={label} onPress={onPress} style={[styles.roundBtn, { backgroundColor: c.card }]}>
-      <Ionicons name={icon} size={22} color={c.primary} />
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.stackBtn, { opacity: pressed ? 0.55 : 1 }]}>
+      <Ionicons name={icon} size={22} color={c.text} />
+    </Pressable>
+  );
+}
+
+function PersonRow({ m, isMe, me, now, places }: { m: Member; isMe: boolean; me?: Member; now: number; places: ReturnType<typeof useFamily>['places'] }) {
+  const c = useColors();
+  const st = memberStatus(m, places, now);
+  const l = m.location;
+  const stale = !l || now - new Date(l.updated_at).getTime() > STALE_MS || m.sharing_paused;
+  const tone = st.tone === 'driving' ? c.primary : l?.place_id && !stale ? c.accent : c.textMuted;
+  const icon: IconName = m.sharing_paused ? 'pause-circle' : st.tone === 'driving' ? 'car' : l?.place_id ? 'location' : stale ? 'time' : 'navigate';
+  const away =
+    !isMe && me?.location && l && !m.sharing_paused ? distance(haversine(me.location.lat, me.location.lng, l.lat, l.lng)) : null;
+
+  return (
+    <Pressable
+      onPress={() => router.push({ pathname: '/member/[id]', params: { id: m.id } })}
+      style={({ pressed }) => [styles.row, { backgroundColor: pressed ? c.input : 'transparent' }]}
+    >
+      <View style={[styles.ring, { borderColor: stale ? c.border : tone }]}>
+        <Avatar name={m.display_name} color={m.avatar_color} size={46} />
+      </View>
+      <View style={{ flex: 1, marginLeft: 12 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Text style={{ color: c.text, fontWeight: '700', fontSize: 16 }} numberOfLines={1}>
+            {m.display_name}
+          </Text>
+          {isMe && (
+            <View style={[styles.you, { backgroundColor: c.primarySoft }]}>
+              <Text style={{ color: c.primary, fontSize: 11, fontWeight: '800' }}>YOU</Text>
+            </View>
+          )}
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 3, gap: 4 }}>
+          <Ionicons name={icon} size={13} color={tone} />
+          <Text style={{ color: st.tone === 'driving' ? c.primary : c.textMuted, fontSize: 13.5, flexShrink: 1 }} numberOfLines={1}>
+            {st.line}
+          </Text>
+        </View>
+      </View>
+      <View style={{ alignItems: 'flex-end', gap: 4, marginLeft: 8 }}>
+        <BatteryBadge level={l?.battery} charging={l?.is_charging} />
+        {!!away && <Text style={{ color: c.textMuted, fontSize: 12 }}>{away}</Text>}
+      </View>
     </Pressable>
   );
 }
 
 const shadow = {
   shadowColor: '#000',
-  shadowOpacity: 0.15,
-  shadowRadius: 8,
-  shadowOffset: { width: 0, height: 2 },
-  elevation: 5,
+  shadowOpacity: 0.14,
+  shadowRadius: 12,
+  shadowOffset: { width: 0, height: 4 },
+  elevation: 6,
 };
 
 const styles = StyleSheet.create({
   top: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  circlePill: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, height: 46, borderRadius: 23, ...shadow },
-  roundBtn: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', ...shadow },
-  dot: { position: 'absolute', top: 4, right: 4, minWidth: 18, height: 18, borderRadius: 9, backgroundColor: '#EF4444', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
-  dotText: { color: '#fff', fontSize: 10, fontWeight: '800' },
-  side: { position: 'absolute', right: 16, gap: 12, alignItems: 'center' },
-  sos: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#EF4444', alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: '#fff', ...shadow },
-  sosText: { color: '#fff', fontWeight: '900', fontSize: 15 },
-  panel: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 16, ...shadow },
-  handleArea: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 20, paddingBottom: 8 },
-  handle: { position: 'absolute', top: 8, left: '50%', marginLeft: -20, width: 40, height: 5, borderRadius: 3 },
-  memberRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10 },
-  addIcon: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
-  placePin: { width: 26, height: 26, borderRadius: 13, backgroundColor: '#4F46E5', alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#fff' },
+  circlePill: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 48, paddingLeft: 9, paddingRight: 14, borderRadius: 24, maxWidth: '78%', ...shadow },
+  circleName: { fontSize: 17, fontWeight: '800', flexShrink: 1, letterSpacing: -0.2 },
+  shadow: { borderRadius: 24, ...shadow },
+  controls: { position: 'absolute', right: 16 },
+  stack: { borderRadius: 18, paddingVertical: 2, ...shadow },
+  stackBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  stackSep: { height: StyleSheet.hairlineWidth, marginHorizontal: 10 },
+  panel: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopLeftRadius: 28, borderTopRightRadius: 28, ...shadow, shadowOpacity: 0.16, shadowOffset: { width: 0, height: -2 } },
+  grab: { alignItems: 'center', paddingTop: 10, paddingBottom: 6 },
+  handle: { width: 40, height: 5, borderRadius: 3 },
+  panelHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingBottom: 12 },
+  panelTitle: { fontSize: 22, fontWeight: '800', letterSpacing: -0.4 },
+  sos: { height: 38, paddingHorizontal: 14, borderRadius: 19, backgroundColor: '#EF4444', alignItems: 'center', justifyContent: 'center' },
+  sosText: { color: '#fff', fontWeight: '900', fontSize: 14, letterSpacing: 0.5 },
+  row: { flexDirection: 'row', alignItems: 'center', height: ROW, paddingHorizontal: 16, marginHorizontal: 4, borderRadius: 16 },
+  ring: { borderWidth: 2.5, borderRadius: 30, padding: 2 },
+  you: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 },
+  addIcon: { width: 54, height: 54, borderRadius: 27, borderWidth: 2, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center' },
+  placePin: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#fff' },
 });

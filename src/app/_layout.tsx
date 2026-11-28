@@ -11,6 +11,7 @@ import { installCrashReporter, reportError } from '@/lib/crashReport';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ensureChannels, registerPushToken } from '@/lib/notifications';
 import { ServerSetup } from '@/components/ServerSetup';
+import { UIHost } from '@/components/UIHost';
 import { deliverLocalNotifications } from '@/lib/localAlerts';
 import { startAutoUpdates } from '@/lib/updates';
 import { ensureServerConfig, isBaked } from '@/lib/supabase';
@@ -73,6 +74,7 @@ export default function RootLayout() {
           </FamilyProvider>
         </AuthProvider>
       )}
+      <UIHost />
     </SafeAreaProvider>
   );
 }
@@ -144,9 +146,10 @@ function Gate() {
       <StatusBar style="auto" />
       <Stack
         screenOptions={{
-          headerStyle: { backgroundColor: c.card },
-          headerTintColor: c.primary,
-          headerTitleStyle: { color: c.text, fontWeight: '700' },
+          headerStyle: { backgroundColor: c.bg },
+          headerShadowVisible: false,
+          headerTintColor: c.text,
+          headerTitleStyle: { color: c.text, fontWeight: '800', fontSize: 18 },
           contentStyle: { backgroundColor: c.bg },
           headerBackButtonDisplayMode: 'minimal',
         }}

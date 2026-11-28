@@ -1,45 +1,34 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router/js-tabs';
+import type { IconName } from '@/components/ui';
 import { useColors } from '@/lib/theme';
+
+function icon(on: IconName, off: IconName) {
+  function TabIcon({ color, focused }: { color: unknown; focused: boolean }) {
+    return <Ionicons name={focused ? on : off} color={color as string} size={24} />;
+  }
+  return TabIcon;
+}
 
 export default function TabsLayout() {
   const c = useColors();
   return (
     <Tabs
       screenOptions={{
+        // every tab draws its own large header (ScreenHeader)
+        headerShown: false,
         tabBarActiveTintColor: c.primary,
         tabBarInactiveTintColor: c.textMuted,
-        tabBarStyle: { backgroundColor: c.card, borderTopColor: c.border },
-        headerStyle: { backgroundColor: c.card },
-        headerTitleStyle: { color: c.text, fontWeight: '700' },
-        headerShadowVisible: false,
+        tabBarStyle: { backgroundColor: c.card, borderTopColor: c.border, height: 64, paddingTop: 6 },
+        tabBarLabelStyle: { fontSize: 11.5, fontWeight: '700', marginBottom: 6 },
         sceneStyle: { backgroundColor: c.bg },
       }}
     >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Map',
-          headerShown: false,
-          tabBarIcon: ({ color, size }) => <Ionicons name="map" color={color as string} size={size} />,
-        }}
-      />
-      <Tabs.Screen
-        name="places"
-        options={{ title: 'Places', tabBarIcon: ({ color, size }) => <Ionicons name="location" color={color as string} size={size} /> }}
-      />
-      <Tabs.Screen
-        name="chat"
-        options={{ title: 'Chat', tabBarIcon: ({ color, size }) => <Ionicons name="chatbubbles" color={color as string} size={size} /> }}
-      />
-      <Tabs.Screen
-        name="lists"
-        options={{ title: 'Lists', tabBarIcon: ({ color, size }) => <Ionicons name="checkbox" color={color as string} size={size} /> }}
-      />
-      <Tabs.Screen
-        name="settings"
-        options={{ title: 'More', tabBarIcon: ({ color, size }) => <Ionicons name="menu" color={color as string} size={size} /> }}
-      />
+      <Tabs.Screen name="index" options={{ title: 'Map', tabBarLabel: 'Map', tabBarIcon: icon('map', 'map-outline') }} />
+      <Tabs.Screen name="places" options={{ title: 'Places', tabBarLabel: 'Places', tabBarIcon: icon('location', 'location-outline') }} />
+      <Tabs.Screen name="chat" options={{ title: 'Chat', tabBarLabel: 'Chat', tabBarIcon: icon('chatbubbles', 'chatbubbles-outline') }} />
+      <Tabs.Screen name="lists" options={{ title: 'Lists', tabBarLabel: 'Lists', tabBarIcon: icon('checkbox', 'checkbox-outline') }} />
+      <Tabs.Screen name="settings" options={{ title: 'Settings', tabBarLabel: 'Settings', tabBarIcon: icon('settings', 'settings-outline') }} />
     </Tabs>
   );
 }

@@ -1,9 +1,10 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { Avatar, Button, Field, SectionTitle } from '@/components/ui';
 import { errorMessage } from '@/lib/supabase';
 import { AVATAR_COLORS } from '@/lib/theme';
+import { ui } from '@/lib/ui';
 import { useAuth } from '@/state/auth';
 
 export default function ProfileScreen() {
@@ -13,13 +14,14 @@ export default function ProfileScreen() {
   const [busy, setBusy] = useState(false);
 
   const save = async () => {
-    if (!name.trim()) return Alert.alert('Name cannot be empty');
+    if (!name.trim()) return ui.error('Name can’t be empty');
     setBusy(true);
     try {
       await updateProfile({ display_name: name.trim(), avatar_color: color });
       router.back();
+      ui.toast('Profile saved');
     } catch (e) {
-      Alert.alert('Could not save', errorMessage(e));
+      ui.error('Could not save', errorMessage(e));
     } finally {
       setBusy(false);
     }

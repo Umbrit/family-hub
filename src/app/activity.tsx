@@ -1,39 +1,37 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Pressable, RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native';
 import { Empty, type IconName } from '@/components/ui';
-import { timeAgo } from '@/lib/format';
+import { clockTime, dayLabel } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
-import { useColors } from '@/lib/theme';
+import { useColors, type Colors } from '@/lib/theme';
 import type { AppNotification } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 
-const ICONS: Record<string, IconName> = {
-  place: 'location',
-  sos: 'alert-circle',
-  checkin: 'checkmark-circle',
-  battery: 'battery-dead',
-  chat: 'chatbubble',
-  ping: 'hand-left',
-  drive: 'car',
+const KIND: Record<string, { icon: IconName; tone: (c: Colors) => string }> = {
+  place: { icon: 'location', tone: (c) => c.accent },
+  sos: { icon: 'alert-circle', tone: (c) => c.danger },
+  checkin: { icon: 'checkmark-circle', tone: (c) => c.accent },
+  battery: { icon: 'battery-dead', tone: (c) => c.warning },
+  chat: { icon: 'chatbubble', tone: (c) => c.primary },
+  ping: { icon: 'hand-left', tone: (c) => c.primary },
+  drive: { icon: 'car', tone: (c) => c.primary },
+  join: { icon: 'people', tone: (c) => c.primary },
 };
 
 export default function Activity() {
   const c = useColors();
   const { session } = useAuth();
   const [items, setItems] = useState<AppNotification[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     if (!session) return;
-    const { data } = await supabase
-      .from('notifications')
-      .select('*')
-      .eq('user_id', session.user.id)
-      .order('created_at', { ascending: false })
-      .limit(100);
+    const { data } = await supabase.from('notifications').select('*').eq('user_id', session.user.id).order('created_at', { ascending: false }).limit(100);
     setItems((data ?? []) as AppNotification[]);
+    setLoaded(true);
   }, [session]);
 
   useEffect(() => {
@@ -41,6 +39,16 @@ export default function Activity() {
       if (session) supabase.from('notifications').update({ read: true }).eq('user_id', session.user.id).eq('read', false).then(() => undefined);
     });
   }, [load, session]);
+
+  const sections = useMemo(() => {
+    const out: { title: string; data: AppNotification[] }[] = [];
+    for (const n of items) {
+      const t = dayLabel(n.created_at);
+      if (out[out.length - 1]?.title !== t) out.push({ title: t, data: [] });
+      out[out.length - 1].data.push(n);
+    }
+    return out;
+  }, [items]);
 
   const open = (n: AppNotification) => {
     const uid = n.data.user_id as string | undefined;
@@ -51,13 +59,17 @@ export default function Activity() {
   };
 
   return (
-    <FlatList
-      data={items}
+    <SectionList
+      style={{ backgroundColor: c.bg }}
+      sections={sections}
       keyExtractor={(n) => n.id}
-      contentContainerStyle={{ padding: 16, flexGrow: 1 }}
+      stickySectionHeadersEnabled={false}
+      contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 30, flexGrow: 1 }}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
+          tintColor={c.primary}
+          colors={[c.primary]}
           onRefresh={async () => {
             setRefreshing(true);
             await load();
@@ -65,23 +77,55 @@ export default function Activity() {
           }}
         />
       }
-      ListEmptyComponent={<Empty icon="notifications" title="No activity yet" body="Arrivals, departures, check-ins and alerts will show up here." />}
-      renderItem={({ item: n }) => {
-        const sos = n.kind === 'sos';
+      ListEmptyComponent={
+        loaded ? (
+          <View style={{ flex: 1, justifyContent: 'center' }}>
+            <Empty icon="notifications" title="All quiet" body="Arrivals, departures, check-ins and alerts will show up here." />
+          </View>
+        ) : undefined
+      }
+      renderSectionHeader={({ section }) => <Text style={[styles.section, { color: c.textMuted }]}>{section.title}</Text>}
+      renderItem={({ item: n, index, section }) => {
+        const k = KIND[n.kind] ?? { icon: 'notifications' as IconName, tone: (x: Colors) => x.primary };
+        const tone = k.tone(c);
+        const first = index === 0;
+        const last = index === section.data.length - 1;
         return (
-          <Pressable onPress={() => open(n)} style={{ flexDirection: 'row', gap: 12, paddingVertical: 12, alignItems: 'center' }}>
-            <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: sos ? c.dangerSoft : c.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
-              <Ionicons name={ICONS[n.kind] ?? 'notifications'} size={20} color={sos ? c.danger : c.primary} />
+          <Pressable
+            onPress={() => open(n)}
+            style={({ pressed }) => [
+              styles.row,
+              {
+                backgroundColor: pressed ? c.input : c.card,
+                borderTopLeftRadius: first ? 20 : 0,
+                borderTopRightRadius: first ? 20 : 0,
+                borderBottomLeftRadius: last ? 20 : 0,
+                borderBottomRightRadius: last ? 20 : 0,
+                borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth,
+                borderBottomColor: c.border,
+              },
+            ]}
+          >
+            <View style={[styles.icon, { backgroundColor: tone + '1A' }]}>
+              <Ionicons name={k.icon} size={20} color={tone} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={{ color: c.text, fontWeight: n.read ? '500' : '800', fontSize: 15 }}>{n.body}</Text>
-              <Text style={{ color: c.textMuted, fontSize: 12, marginTop: 2 }}>
-                {n.title} · {timeAgo(n.created_at)}
+              <Text style={{ color: n.kind === 'sos' ? c.danger : c.text, fontWeight: n.read ? '600' : '800', fontSize: 15 }}>{n.body}</Text>
+              <Text style={{ color: c.textMuted, fontSize: 12.5, marginTop: 2 }}>
+                {n.title} · {clockTime(n.created_at)}
               </Text>
             </View>
+            {!n.read && <View style={[styles.dot, { backgroundColor: c.primary }]} />}
           </Pressable>
         );
       }}
     />
   );
 }
+
+const styles = StyleSheet.create({
+  section: { fontSize: 12, fontWeight: '800', letterSpacing: 0.6, textTransform: 'uppercase', marginTop: 18, marginBottom: 8, marginLeft: 4 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, paddingHorizontal: 14 },
+  icon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  dot: { width: 9, height: 9, borderRadius: 5 },
+});
