@@ -61,8 +61,8 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
 ) {
   const box = useRef<HTMLDivElement | null>(null);
   const [map, setMap] = useState<maplibregl.Map | null>(null);
-  const { id: styleId, style: mapStyle } = useResolvedMapStyle(mapType);
-  const ov = overlayColors(styleId);
+  const { id: styleId, dark, style: mapStyle } = useResolvedMapStyle(mapType);
+  const ov = overlayColors(styleId, dark);
   const cb = useRef({ onRegionChanging, onRegionChanged });
   useEffect(() => {
     cb.current = { onRegionChanging, onRegionChanged };

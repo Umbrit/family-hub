@@ -64,8 +64,8 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
   { style, initial, showUser, places, path, pathColor = '#4F46E5', onRegionChanging, onRegionChanged, mapType, attributionPosition, children },
   ref,
 ) {
-  const { id: styleId, style: mapStyle } = useResolvedMapStyle(mapType);
-  const ov = overlayColors(styleId);
+  const { id: styleId, dark, style: mapStyle } = useResolvedMapStyle(mapType);
+  const ov = overlayColors(styleId, dark);
   const camera = useRef<CameraRef>(null);
 
   useImperativeHandle(ref, () => ({

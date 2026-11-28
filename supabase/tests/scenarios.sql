@@ -226,6 +226,49 @@ select t_eq('far-apart drivers are not companions', (select travelled_together(t
   now() - interval '3 hours', now())), false);
 select t_clear();
 
+-- ---------------------------------------------------------------- 9c. walking / running / cycling / driving
+-- Mom wants "drive started" alerts; only real drives may trigger them.
+update profiles set notify_drives = true where id = t_id('Mom');
+
+-- Ava walks 1.2 km at ~1.4 m/s (fixes every 30 s)
+select t_report('Ava', array[[40.0000, -74.9700, 0, 1990]]);
+select t_drive('Ava', 40.0000, -74.9700, 40.0108, -74.9700, 1950, 30, 30);
+select t_eq('Ava shown as walking', (select activity from member_locations where user_id = t_id('Ava')), 'walking');
+select t_eq('walking is not driving', (select is_driving from member_locations where user_id = t_id('Ava')), false);
+select t_report('Ava', array[[40.0108, -74.9700, 0, 760]]);
+select t_eq('Ava''s walk saved as a walk',
+  (select mode || ':' || (distance_m between 1000 and 1400)::text from trips where user_id = t_id('Ava') order by started_at desc limit 1), 'walk:true');
+select t_eq('Ava still after the walk', (select activity from member_locations where user_id = t_id('Ava')), 'still');
+
+-- Mom runs 2 km at ~3 m/s
+select t_report('Mom', array[[40.0000, -74.9700, 0, 1990]]);
+select t_drive('Mom', 40.0000, -74.9700, 39.9820, -74.9700, 1950, 23, 30);
+select t_eq('Mom shown as running', (select activity from member_locations where user_id = t_id('Mom')), 'running');
+select t_report('Mom', array[[39.9820, -74.9700, 0, 1000]]);
+select t_eq('Mom''s run saved as a run', (select mode from trips where user_id = t_id('Mom') order by started_at desc limit 1), 'run');
+
+-- Dad cycles 4 km at ~5.6 m/s, then drives 7 km
+select t_report('Dad', array[[40.0000, -75.0000, 0, 1990]]);
+select t_drive('Dad', 40.0000, -75.0000, 40.0360, -75.0000, 1950, 25, 30);
+select t_eq('Dad shown as cycling', (select activity from member_locations where user_id = t_id('Dad')), 'cycling');
+select t_eq('cycling sends no "started driving" alert', cardinality(t_notes('Mom', 'drive')), 0);
+select t_report('Dad', array[[40.0360, -75.0000, 0, 900]]);
+select t_eq('Dad''s ride saved as cycling', (select mode from trips where user_id = t_id('Dad') order by started_at desc limit 1), 'cycle');
+select t_drive('Dad', 40.0360, -75.0000, 40.1000, -75.0000, 860, 15, 20);
+select t_eq('Dad shown as driving', (select activity || ':' || is_driving::text from member_locations where user_id = t_id('Dad')), 'driving:true');
+select t_eq('real drive alerts Mom once', t_notes('Mom', 'drive'), array['Dad started driving']);
+select t_report('Dad', array[[40.1000, -75.0000, 0, 300]]);
+select t_eq('Dad''s drive saved as driving', (select mode from trips where user_id = t_id('Dad') order by started_at desc limit 1), 'drive');
+
+-- GPS drift indoors (±25 m, fake speeds) never becomes a journey
+select t_report('Ava', array[
+  [40.01100, -74.97000, 0.9, 700], [40.01060, -74.97020, 0.9, 680], [40.01095, -74.96985, 1.1, 660],
+  [40.01070, -74.97010, 0.8, 640], [40.01105, -74.97000, 1.0, 620], [40.01065, -74.96990, 0.9, 600]]);
+select t_eq('drift creates no journey', (select count(*)::int from trips where user_id = t_id('Ava') and started_at > now() - interval '12 minutes'), 0);
+select t_eq('drift shows as still', (select activity from member_locations where user_id = t_id('Ava')), 'still');
+update profiles set notify_drives = false where id = t_id('Mom');
+select t_clear();
+
 -- ---------------------------------------------------------------- 10. row level security
 reset role;
 set role authenticated;

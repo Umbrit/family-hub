@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { ACTIVITY, activityOf } from '@/lib/activity';
 import type { Member } from '@/lib/types';
 import { MapMarker } from './FamilyMap';
 import { Avatar } from './ui';
@@ -8,6 +9,8 @@ import { Avatar } from './ui';
 function MemberMarkerBase({ member, onPress, stale }: { member: Member; onPress: () => void; stale: boolean }) {
   const l = member.location!;
   const lowBattery = l.battery != null && l.battery >= 0 && l.battery <= 0.15 && !l.is_charging;
+  const act = activityOf(l);
+  const moving = act !== 'still' && !stale;
   return (
     <MapMarker coord={{ lat: l.lat, lng: l.lng }} anchor="bottom">
       <Pressable onPress={onPress} accessibilityLabel={member.display_name} style={[styles.wrap, { opacity: stale ? 0.65 : 1 }]}>
@@ -15,9 +18,9 @@ function MemberMarkerBase({ member, onPress, stale }: { member: Member; onPress:
           <Avatar name={member.display_name} color={member.avatar_color} size={40} ring="#fff" />
         </View>
         <View style={[styles.tail, { borderTopColor: member.avatar_color }]} />
-        {l.is_driving && (
+        {moving && (
           <View style={[styles.badge, { backgroundColor: '#4F46E5', right: -2 }]}>
-            <Ionicons name="car" size={11} color="#fff" />
+            <Ionicons name={ACTIVITY[act].icon} size={11} color="#fff" />
           </View>
         )}
         {lowBattery && (

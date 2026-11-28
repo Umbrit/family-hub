@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { FamilyMap, MapMarker, type FamilyMapRef } from '@/components/FamilyMap';
 import { Avatar, BatteryBadge, Chip, Empty, SectionTitle, type IconName } from '@/components/ui';
+import { TRIP_MODE, tripMode } from '@/lib/activity';
 import { clockTime, dayLabel, distance, duration, joinNames, speed, timeAgo } from '@/lib/format';
 import { memberStatus } from '@/lib/status';
 import { errorMessage, supabase } from '@/lib/supabase';
@@ -75,12 +76,13 @@ export default function MemberDetail() {
     const items: TimelineItem[] = [];
     for (const t of trips) {
       const pax = t.passengers.map((p) => memberById(p)?.display_name).filter((x): x is string => !!x);
+      const mode = TRIP_MODE[tripMode(t)];
       items.push({
         key: `t-${t.id}`,
         at: t.started_at,
-        icon: 'car',
+        icon: mode.icon,
         tone: c.primary,
-        title: t.status === 'active' ? 'Driving now' : `Drove ${distance(t.distance_m)}`,
+        title: t.status === 'active' ? mode.now : `${mode.past} ${distance(t.distance_m)}`,
         detail: `${clockTime(t.started_at)} – ${t.ended_at ? clockTime(t.ended_at) : 'now'} · ${duration(t.started_at, t.ended_at)} · top ${speed(t.max_speed)}`,
         accent: pax.length ? `With ${joinNames(pax)}` : undefined,
       });
@@ -143,14 +145,14 @@ export default function MemberDetail() {
       <View style={{ paddingHorizontal: 16 }}>
         <View style={[styles.hero, { backgroundColor: c.card }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-            <View style={[styles.ring, { borderColor: status?.tone === 'driving' ? c.primary : loc?.place_id ? c.accent : c.border }]}>
+            <View style={[styles.ring, { borderColor: status?.tone === 'moving' ? c.primary : loc?.place_id ? c.accent : c.border }]}>
               <Avatar name={m.display_name} color={m.avatar_color} size={56} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ color: c.text, fontSize: 22, fontWeight: '800', letterSpacing: -0.3 }} numberOfLines={1}>
                 {m.display_name}
               </Text>
-              <Text style={{ color: status?.tone === 'driving' ? c.primary : c.textMuted, marginTop: 2, fontWeight: '600' }} numberOfLines={1}>
+              <Text style={{ color: status?.tone === 'moving' ? c.primary : c.textMuted, marginTop: 2, fontWeight: '600' }} numberOfLines={1}>
                 {status?.line}
               </Text>
               {!!address && (
@@ -187,13 +189,13 @@ export default function MemberDetail() {
           <View style={{ width: 8 }} />
         </ScrollView>
 
-        <SectionTitle>{trips.length ? `Timeline · ${trips.length} ${trips.length === 1 ? 'drive' : 'drives'} · ${distance(totalDriven)}` : 'Timeline'}</SectionTitle>
+        <SectionTitle>{trips.length ? `Timeline · ${trips.length} ${trips.length === 1 ? 'journey' : 'journeys'} · ${distance(totalDriven)}` : 'Timeline'}</SectionTitle>
         {loadingDay ? (
           <ActivityIndicator color={c.primary} style={{ marginTop: 16 }} />
         ) : timeline.length === 0 ? (
           <View style={[styles.emptyDay, { backgroundColor: c.card }]}>
             <Ionicons name="moon" size={20} color={c.textMuted} />
-            <Text style={{ color: c.textMuted, fontSize: 14 }}>No drives or place visits this day.</Text>
+            <Text style={{ color: c.textMuted, fontSize: 14 }}>No journeys or place visits this day.</Text>
           </View>
         ) : (
           <View style={[styles.timeline, { backgroundColor: c.card }]}>

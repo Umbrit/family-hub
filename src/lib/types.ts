@@ -22,6 +22,8 @@ export type MemberLocation = {
   battery: number | null;
   is_charging: boolean | null;
   is_driving: boolean;
+  /** live transport mode (server-detected); older rows may not have it */
+  activity?: 'still' | 'walking' | 'running' | 'cycling' | 'driving';
   place_id: string | null;
   updated_at: string;
 };
@@ -59,6 +61,7 @@ export type Trip = {
   distance_m: number;
   max_speed: number;
   passengers: string[];
+  mode?: 'walk' | 'run' | 'cycle' | 'drive';
 };
 
 export type PlaceEvent = {

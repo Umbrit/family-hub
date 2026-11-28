@@ -26,11 +26,11 @@ const db: Record<string, Row[]> = {
     { circle_id: 'c-gp', user_id: 'u-mum', role: 'admin', joined_at: ago(6000) },
   ],
   member_locations: [
-    { user_id: ME, lat: 51.4613, lng: -0.3037, accuracy: 8, speed: 0, heading: 0, battery: 0.78, is_charging: false, is_driving: false, place_id: 'p-home', updated_at: ago(1) },
-    { user_id: 'u-mum', lat: 51.4617, lng: -0.3046, accuracy: 10, speed: 0, heading: 0, battery: 0.54, is_charging: true, is_driving: false, place_id: 'p-home', updated_at: ago(3) },
-    { user_id: 'u-dad', lat: 51.4795, lng: -0.2632, accuracy: 12, speed: 14.3, heading: 60, battery: 0.66, is_charging: false, is_driving: true, place_id: null, updated_at: ago(0.5) },
-    { user_id: 'u-priya', lat: 51.4489, lng: -0.3263, accuracy: 9, speed: 0, heading: 0, battery: 0.91, is_charging: false, is_driving: false, place_id: 'p-school', updated_at: ago(6) },
-    { user_id: 'u-arjun', lat: 51.4702, lng: -0.3168, accuracy: 15, speed: 0, heading: 0, battery: 0.12, is_charging: false, is_driving: false, place_id: null, updated_at: ago(14) },
+    { user_id: ME, lat: 51.4613, lng: -0.3037, accuracy: 8, speed: 0, heading: 0, battery: 0.78, is_charging: false, is_driving: false, activity: 'still', place_id: 'p-home', updated_at: ago(1) },
+    { user_id: 'u-mum', lat: 51.4617, lng: -0.3046, accuracy: 10, speed: 0, heading: 0, battery: 0.54, is_charging: true, is_driving: false, activity: 'still', place_id: 'p-home', updated_at: ago(3) },
+    { user_id: 'u-dad', lat: 51.4795, lng: -0.2632, accuracy: 12, speed: 14.3, heading: 60, battery: 0.66, is_charging: false, is_driving: true, activity: 'driving', place_id: null, updated_at: ago(0.5) },
+    { user_id: 'u-priya', lat: 51.4489, lng: -0.3263, accuracy: 9, speed: 0, heading: 0, battery: 0.91, is_charging: false, is_driving: false, activity: 'still', place_id: 'p-school', updated_at: ago(6) },
+    { user_id: 'u-arjun', lat: 51.4702, lng: -0.3168, accuracy: 12, speed: 5.4, heading: 90, battery: 0.12, is_charging: false, is_driving: false, activity: 'cycling', place_id: null, updated_at: ago(1) },
   ],
   places: [
     { id: 'p-home', circle_id: 'c-fam', name: 'Home', icon: 'home', lat: 51.4615, lng: -0.304, radius: 150, address: '12 Kew Road', created_by: ME, created_at: ago(9000) },
@@ -67,8 +67,10 @@ const db: Record<string, Row[]> = {
     { id: 'n5', user_id: ME, circle_id: 'c-fam', kind: 'chat', title: 'Dad', body: 'Leaving work now, home by 6', data: {}, read: true, created_at: ago(8) },
   ],
   trips: [
-    { id: 't1', user_id: 'u-dad', status: 'active', started_at: ago(9), ended_at: null, start_lat: 51.5033, start_lng: -0.2194, end_lat: 51.4795, end_lng: -0.2632, distance_m: 4200, max_speed: 17.8, passengers: [] },
-    { id: 't2', user_id: 'u-dad', status: 'done', started_at: ago(560), ended_at: ago(531), start_lat: 51.4615, start_lng: -0.304, end_lat: 51.5033, end_lng: -0.2194, distance_m: 9800, max_speed: 22.4, passengers: ['u-mum'] },
+    { id: 't1', user_id: 'u-dad', status: 'active', started_at: ago(9), ended_at: null, start_lat: 51.5033, start_lng: -0.2194, end_lat: 51.4795, end_lng: -0.2632, distance_m: 4200, max_speed: 17.8, passengers: [], mode: 'drive' },
+    { id: 't2', user_id: 'u-dad', status: 'done', started_at: ago(560), ended_at: ago(531), start_lat: 51.4615, start_lng: -0.304, end_lat: 51.5033, end_lng: -0.2194, distance_m: 9800, max_speed: 22.4, passengers: ['u-mum'], mode: 'drive' },
+    { id: 't3', user_id: 'u-dad', status: 'done', started_at: ago(640), ended_at: ago(615), start_lat: 51.4615, start_lng: -0.304, end_lat: 51.4689, end_lng: -0.2967, distance_m: 1900, max_speed: 1.9, passengers: [], mode: 'walk' },
+    { id: 't4', user_id: 'u-arjun', status: 'active', started_at: ago(12), ended_at: null, start_lat: 51.4712, start_lng: -0.3189, end_lat: 51.4702, end_lng: -0.3168, distance_m: 2300, max_speed: 7.1, passengers: [], mode: 'cycle' },
   ],
   place_events: [
     { id: 'e1', place_id: 'p-work', user_id: 'u-dad', event_type: 'leave', occurred_at: ago(9), status: 'sent', companions: ['u-dad'] },

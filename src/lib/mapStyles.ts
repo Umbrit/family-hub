@@ -1,155 +1,148 @@
 /**
- * Map types: Standard, Satellite, Light, Dark. All free, no account needed.
- *  - Vector maps: OpenFreeMap (OpenStreetMap data).
- *  - Satellite: Esri World Imagery, with OpenFreeMap street/place labels on top.
- *    An optional free ArcGIS key (EXPO_PUBLIC_ESRI_KEY) is used when provided.
- * The choice is remembered per phone and shared by every map in the app.
+ * Map types: Auto (map → satellite when you zoom in), Standard, Satellite.
+ * Day/night is automatic: the map uses its night version when the phone is in
+ * dark mode or the sun has set where you are (from GPS + clock), like car
+ * navigation night mode. All free: OpenFreeMap (OpenStreetMap) + Esri imagery.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import * as Location from 'expo-location';
+import { useEffect, useSyncExternalStore } from 'react';
 import { useColorScheme } from 'react-native';
+import { buildFamilyStyle, isDarkOutside, type Imagery } from './mapTheme';
 
-export type MapStyleId = 'standard' | 'satellite' | 'light' | 'dark';
+export type MapStyleId = 'auto' | 'standard' | 'satellite';
 
 export const MAP_STYLES: { id: MapStyleId; label: string; hint: string }[] = [
+  { id: 'auto', label: 'Auto', hint: 'Satellite as you zoom in' },
   { id: 'standard', label: 'Standard', hint: 'Streets & places' },
   { id: 'satellite', label: 'Satellite', hint: 'Aerial photos' },
-  { id: 'light', label: 'Light', hint: 'Clean & minimal' },
-  { id: 'dark', label: 'Dark', hint: 'Easy at night' },
 ];
 
-const OFM = 'https://tiles.openfreemap.org/styles';
-const URLS: Record<Exclude<MapStyleId, 'satellite'>, string> = {
-  standard: `${OFM}/liberty`,
-  light: `${OFM}/positron`,
-  dark: `${OFM}/dark`,
-};
+const BASE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+const FALLBACK_DAY = 'https://tiles.openfreemap.org/styles/liberty';
+const FALLBACK_NIGHT = 'https://tiles.openfreemap.org/styles/dark';
 const ESRI_KEY = process.env.EXPO_PUBLIC_ESRI_KEY;
-const ESRI_TILES =
-  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}' +
-  (ESRI_KEY ? `?token=${ESRI_KEY}` : '');
+const IMAGERY_TILES =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}' + (ESRI_KEY ? `?token=${ESRI_KEY}` : '');
 
-// ---------- persisted selection ----------
-const KEY = 'fh.mapStyle';
-let current: MapStyleId = 'standard';
-let loaded = false;
-const listeners = new Set<() => void>();
-const emit = () => listeners.forEach((l) => l());
-
-function load() {
-  if (loaded) return;
-  loaded = true;
-  AsyncStorage.getItem(KEY)
-    .then((v) => {
-      if (v && MAP_STYLES.some((s) => s.id === v)) {
-        current = v as MapStyleId;
-        emit();
-      }
-    })
-    .catch(() => undefined);
-}
-
-export function setMapStyle(id: MapStyleId) {
-  current = id;
-  emit();
-  AsyncStorage.setItem(KEY, id).catch(() => undefined);
-}
-
-export function useMapStyleId(): MapStyleId {
-  load();
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => current,
-  );
-}
-
-// ---------- satellite (imagery + labels) ----------
-let satellite: StyleSpecification | null = null;
-let satelliteLoading: Promise<StyleSpecification> | null = null;
-
-const KEEP_LABELS = /^(label_|highway-name|water_name|waterway_line_label|airport)/;
-const KEEP_ROADS = new Set(['road_motorway', 'road_trunk_primary', 'road_secondary_tertiary']);
-
-function buildSatellite(base: StyleSpecification): StyleSpecification {
-  const layers: StyleSpecification['layers'] = [
-    { id: 'fh-bg', type: 'background', paint: { 'background-color': '#1b2430' } },
-    { id: 'fh-imagery', type: 'raster', source: 'fh-esri' },
-  ];
-  for (const l of base.layers) {
-    if (l.type === 'line' && KEEP_ROADS.has(l.id)) {
-      layers.push({ ...l, paint: { ...(l.paint ?? {}), 'line-color': '#fff5d6', 'line-opacity': 0.35 } } as typeof l);
-    } else if (l.type === 'symbol' && KEEP_LABELS.test(l.id)) {
-      layers.push({
-        ...l,
-        paint: { ...(l.paint ?? {}), 'text-color': '#ffffff', 'text-halo-color': 'rgba(0,0,0,0.85)', 'text-halo-width': 1.4 },
-      } as typeof l);
-    }
-  }
+// ---------- tiny store helper ----------
+function store<T>(initial: T) {
+  let value = initial;
+  const ls = new Set<() => void>();
   return {
-    version: 8,
-    name: 'Satellite',
-    glyphs: base.glyphs,
-    sprite: base.sprite,
-    sources: {
-      ...base.sources,
-      'fh-esri': {
-        type: 'raster',
-        tiles: [ESRI_TILES],
-        tileSize: 256,
-        maxzoom: 19,
-        attribution: 'Imagery © Esri, Vantor, Earthstar Geographics, GIS User Community',
-      },
+    get: () => value,
+    set: (v: T) => {
+      if (v === value) return;
+      value = v;
+      ls.forEach((l) => l());
     },
-    layers,
+    subscribe: (l: () => void) => {
+      ls.add(l);
+      return () => ls.delete(l);
+    },
   };
 }
 
-/** Fallback when the label style can't be fetched: imagery only. */
-const imageryOnly: StyleSpecification = {
-  version: 8,
-  sources: {
-    'fh-esri': { type: 'raster', tiles: [ESRI_TILES], tileSize: 256, maxzoom: 19, attribution: 'Imagery © Esri, Vantor, Earthstar Geographics' },
-  },
-  layers: [{ id: 'fh-imagery', type: 'raster', source: 'fh-esri' }],
-};
+// ---------- chosen map type (remembered per phone) ----------
+const KEY = 'fh.mapStyle';
+const choice = store<MapStyleId>('auto');
+let choiceLoaded = false;
+function loadChoice() {
+  if (choiceLoaded) return;
+  choiceLoaded = true;
+  AsyncStorage.getItem(KEY)
+    .then((v) => {
+      if (v === 'auto' || v === 'standard' || v === 'satellite') choice.set(v);
+      else if (v === 'light' || v === 'dark') choice.set('standard'); // older versions had these
+    })
+    .catch(() => undefined);
+}
+export function setMapStyle(id: MapStyleId) {
+  choice.set(id);
+  AsyncStorage.setItem(KEY, id).catch(() => undefined);
+}
+export function useMapStyleId(): MapStyleId {
+  loadChoice();
+  return useSyncExternalStore(choice.subscribe, choice.get);
+}
 
-function loadSatellite(): Promise<StyleSpecification> {
-  if (satellite) return Promise.resolve(satellite);
-  if (!satelliteLoading) {
-    satelliteLoading = fetch(URLS.standard)
-      .then((r) => r.json() as Promise<StyleSpecification>)
-      .then((base) => (satellite = buildSatellite(base)))
-      .catch(() => {
-        satelliteLoading = null; // try again next time
-        return imageryOnly;
-      });
+// ---------- is it dark outside? ----------
+const night = store<boolean>(isDarkOutside(new Date()));
+let sunTimer: ReturnType<typeof setInterval> | null = null;
+let where: { lat: number; lng: number } | null = null;
+async function updateSun() {
+  try {
+    const last = await Location.getLastKnownPositionAsync();
+    if (last) where = { lat: last.coords.latitude, lng: last.coords.longitude };
+  } catch {
+    // no permission yet: fall back to the clock
   }
-  return satelliteLoading;
+  night.set(isDarkOutside(new Date(), where?.lat, where?.lng));
+}
+function watchSun() {
+  if (sunTimer) return;
+  updateSun();
+  sunTimer = setInterval(updateSun, 5 * 60 * 1000);
+}
+/** true when the map should use its night version */
+export function useMapNight(): boolean {
+  useEffect(watchSun, []);
+  const sunDown = useSyncExternalStore(night.subscribe, night.get);
+  return useColorScheme() === 'dark' || sunDown;
 }
 
-/** The style to hand to the map: a URL, or a style object for satellite. */
-export function useResolvedMapStyle(override?: MapStyleId): { id: MapStyleId; style: string | StyleSpecification } {
+// ---------- base style (cached for offline starts) ----------
+const BASE_KEY = 'fh.mapBase.v1';
+const base = store<StyleSpecification | null>(null);
+let baseLoading = false;
+function loadBase() {
+  if (baseLoading) return;
+  baseLoading = true;
+  AsyncStorage.getItem(BASE_KEY)
+    .then((raw) => {
+      if (raw && !base.get()) base.set(JSON.parse(raw) as StyleSpecification);
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      fetch(BASE_URL)
+        .then((r) => (r.ok ? (r.json() as Promise<StyleSpecification>) : Promise.reject(new Error(String(r.status)))))
+        .then((s) => {
+          base.set(s);
+          AsyncStorage.setItem(BASE_KEY, JSON.stringify(s)).catch(() => undefined);
+        })
+        .catch(() => {
+          baseLoading = !!base.get(); // retry next time if we have nothing
+        });
+    });
+}
+
+const built = new Map<string, StyleSpecification>();
+function styleFor(b: StyleSpecification, id: MapStyleId, dark: boolean): StyleSpecification {
+  const imagery: Imagery = id === 'auto' ? 'auto' : id === 'satellite' ? 'always' : 'none';
+  const k = `${imagery}|${dark}`;
+  let s = built.get(k);
+  if (!s) {
+    s = buildFamilyStyle(b, { dark, imagery, imageryTiles: IMAGERY_TILES });
+    built.set(k, s);
+  }
+  return s;
+}
+
+/** The style to hand to the map, plus whether it's showing its night version. */
+export function useResolvedMapStyle(override?: MapStyleId): { id: MapStyleId; dark: boolean; style: string | StyleSpecification } {
   const chosen = useMapStyleId();
-  const scheme = useColorScheme();
+  const dark = useMapNight();
   const id = override ?? chosen;
-  const [sat, setSat] = useState<StyleSpecification | null>(satellite);
-
-  useEffect(() => {
-    if (id === 'satellite' && !sat) loadSatellite().then(setSat);
-  }, [id, sat]);
-
-  if (id === 'satellite') return { id, style: sat ?? imageryOnly };
-  if (id === 'standard' && scheme === 'dark') return { id, style: URLS.dark };
-  return { id, style: URLS[id] };
+  useEffect(loadBase, []);
+  const b = useSyncExternalStore(base.subscribe, base.get);
+  if (!b) return { id, dark, style: dark ? FALLBACK_NIGHT : FALLBACK_DAY };
+  return { id, dark, style: styleFor(b, id, dark) };
 }
 
-/** Marker/overlay colours that stay readable on each map type. */
-export function overlayColors(id: MapStyleId) {
-  return id === 'satellite' || id === 'dark'
-    ? { fill: 'rgba(129,140,248,0.22)', line: '#A5B4FC' }
+/** Place-circle colours that stay readable on the current map. */
+export function overlayColors(id: MapStyleId, dark: boolean) {
+  return id === 'satellite' || dark
+    ? { fill: 'rgba(129,140,248,0.24)', line: '#A5B4FC' }
     : { fill: 'rgba(79,70,229,0.14)', line: '#4F46E5' };
 }

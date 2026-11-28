@@ -9,6 +9,7 @@ import { MapTypeSheet } from '@/components/MapTypeSheet';
 import { MemberMarker } from '@/components/MemberMarker';
 import { CheckInModal, SosModal } from '@/components/SafetySheets';
 import { Avatar, BatteryBadge, IconButton, PillButton, type IconName } from '@/components/ui';
+import { ACTIVITY, activityOf } from '@/lib/activity';
 import { distance, haversine } from '@/lib/format';
 import { getAndReportNow } from '@/lib/location';
 import { memberStatus, STALE_MS } from '@/lib/status';
@@ -143,11 +144,14 @@ export default function MapScreen() {
     () => y.interpolate({ inputRange: [0, Math.max(1, travel)], outputRange: [0, 1], extrapolate: 'clamp' }),
     [y, travel],
   );
+  // compact "who's doing what": people count, then one icon per active mode
   const summary = useMemo(() => {
-    const driving = members.filter((m) => m.location?.is_driving && !m.sharing_paused).length;
-    const bits = [`${members.length} ${members.length === 1 ? 'person' : 'people'}`];
-    if (driving) bits.push(`${driving} driving`);
-    return bits.join(' · ');
+    const chips: { icon: IconName; n: number; label: string }[] = [{ icon: 'people', n: members.length, label: 'people' }];
+    for (const a of ['driving', 'cycling', 'running', 'walking'] as const) {
+      const n = members.filter((m) => !m.sharing_paused && activityOf(m.location) === a).length;
+      if (n) chips.push({ icon: ACTIVITY[a].icon, n, label: ACTIVITY[a].label.toLowerCase() });
+    }
+    return chips;
   }, [members]);
 
   return (
@@ -212,9 +216,14 @@ export default function MapScreen() {
           <View style={styles.panelHead}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.panelTitle, { color: c.text }]}>People</Text>
-              <Text style={{ color: c.textMuted, fontSize: 13, marginTop: 1 }} numberOfLines={1}>
-                {summary}
-              </Text>
+              <View style={styles.chips} accessibilityLabel={summary.map((x) => `${x.n} ${x.label}`).join(', ')}>
+                {summary.map((x) => (
+                  <View key={x.label} style={styles.chip}>
+                    <Ionicons name={x.icon} size={13} color={x.label === 'people' ? c.textMuted : c.primary} />
+                    <Text style={{ color: x.label === 'people' ? c.textMuted : c.primary, fontSize: 13, fontWeight: '700' }}>{x.n}</Text>
+                  </View>
+                ))}
+              </View>
             </View>
             <PillButton icon="checkmark-done" label="Check in" onPress={() => setCheckIn(true)} />
             <Pressable
@@ -262,8 +271,8 @@ function PersonRow({ m, isMe, me, now, places }: { m: Member; isMe: boolean; me?
   const st = memberStatus(m, places, now);
   const l = m.location;
   const stale = !l || now - new Date(l.updated_at).getTime() > STALE_MS || m.sharing_paused;
-  const tone = st.tone === 'driving' ? c.primary : l?.place_id && !stale ? c.accent : c.textMuted;
-  const icon: IconName = m.sharing_paused ? 'pause-circle' : st.tone === 'driving' ? 'car' : l?.place_id ? 'location' : stale ? 'time' : 'navigate';
+  const tone = st.tone === 'moving' ? c.primary : l?.place_id && !stale ? c.accent : c.textMuted;
+  const icon: IconName = st.icon;
   const away =
     !isMe && me?.location && l && !m.sharing_paused ? distance(haversine(me.location.lat, me.location.lng, l.lat, l.lng)) : null;
 
@@ -288,7 +297,7 @@ function PersonRow({ m, isMe, me, now, places }: { m: Member; isMe: boolean; me?
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 3, gap: 4 }}>
           <Ionicons name={icon} size={13} color={tone} />
-          <Text style={{ color: st.tone === 'driving' ? c.primary : c.textMuted, fontSize: 13.5, flexShrink: 1 }} numberOfLines={1}>
+          <Text style={{ color: st.tone === 'moving' ? c.primary : c.textMuted, fontSize: 13.5, flexShrink: 1 }} numberOfLines={1}>
             {st.line}
           </Text>
         </View>
@@ -323,6 +332,8 @@ const styles = StyleSheet.create({
   handle: { width: 40, height: 5, borderRadius: 3 },
   panelHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingBottom: 12 },
   panelTitle: { fontSize: 22, fontWeight: '800', letterSpacing: -0.4 },
+  chips: { flexDirection: 'row', gap: 10, marginTop: 3 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   sos: { height: 38, paddingHorizontal: 14, borderRadius: 19, backgroundColor: '#EF4444', alignItems: 'center', justifyContent: 'center' },
   sosText: { color: '#fff', fontWeight: '900', fontSize: 14, letterSpacing: 0.5 },
   row: { flexDirection: 'row', alignItems: 'center', height: ROW, paddingHorizontal: 16, marginHorizontal: 4, borderRadius: 16 },
