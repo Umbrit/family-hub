@@ -279,6 +279,29 @@ select t_eq('stranger sees only own profile', (select count(*)::int from profile
 select t_as(t_id('Dad'));
 select t_eq('Dad sees all 4 family locations', (select count(*)::int from member_locations), 4);
 select t_eq('Dad sees family chat', (select count(*)::int from messages) > 0, true);
+-- chat: delete own messages, admins delete any, clear for me / for everyone
+select t_as(t_id('Ava'));
+do $$ declare n int; begin
+  delete from messages where user_id = t_id('Ava') and kind = 'text';
+  get diagnostics n = row_count;
+  perform t_eq('Ava deletes her own message', n, 1);
+  delete from messages where user_id <> t_id('Ava');
+  get diagnostics n = row_count;
+  perform t_eq('Ava cannot delete someone else''s message', n, 0);
+end $$;
+select clear_chat((select circle_id from circle_members where user_id = t_id('Ava') limit 1), false);
+select t_eq('clear for me only marks Ava', (select count(*)::int from circle_members where chat_cleared_at is not null), 1);
+do $$ begin
+  perform clear_chat((select circle_id from circle_members where user_id = t_id('Ava') limit 1), true);
+  raise exception 'FAIL: non-admin cleared the chat for everyone';
+exception when raise_exception then
+  if sqlerrm like 'FAIL%' then raise; end if;
+  raise notice 'ok  only admins can clear the chat for everyone';
+end $$;
+select t_as(t_id('Mom'));
+select clear_chat((select circle_id from circle_members where user_id = t_id('Mom') limit 1), true);
+select t_eq('admin cleared the chat (only the note remains)', (select string_agg(kind || ':' || body, ',') from messages), 'system:Mom cleared the chat');
+select t_as(t_id('Dad'));
 do $$ begin
   insert into messages (circle_id, user_id, kind, body)
   values ((select circle_id from circle_members limit 1), t_id('Dad'), 'sos', 'fake');

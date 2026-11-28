@@ -39,6 +39,7 @@ type Props = {
   onRegionChanged?: (r: RegionInfo) => void;
   mapType?: MapStyleId;
   attributionPosition?: { top?: number; bottom?: number; left?: number; right?: number };
+  onPress?: (p: LatLng) => void;
   children?: ReactNode;
 };
 
@@ -56,16 +57,16 @@ export function circlePolygon(lat: number, lng: number, radius: number, steps = 
 const MapCtx = createContext<maplibregl.Map | null>(null);
 
 export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
-  { style, initial, places, path, pathColor = '#4F46E5', onRegionChanging, onRegionChanged, mapType, attributionPosition, children },
+  { style, initial, places, path, pathColor = '#4F46E5', onRegionChanging, onRegionChanged, mapType, attributionPosition, onPress, children },
   ref,
 ) {
   const box = useRef<HTMLDivElement | null>(null);
   const [map, setMap] = useState<maplibregl.Map | null>(null);
   const { id: styleId, dark, style: mapStyle } = useResolvedMapStyle(mapType);
   const ov = overlayColors(styleId, dark);
-  const cb = useRef({ onRegionChanging, onRegionChanged });
+  const cb = useRef({ onRegionChanging, onRegionChanged, onPress });
   useEffect(() => {
-    cb.current = { onRegionChanging, onRegionChanged };
+    cb.current = { onRegionChanging, onRegionChanged, onPress };
   });
 
   useEffect(() => {
@@ -94,6 +95,7 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
       if (ap.right != null) ctrl.style.right = `${ap.right}px`;
     }
     m.once('load', () => box.current?.querySelectorAll('.maplibregl-compact-show').forEach((el) => el.classList.remove('maplibregl-compact-show')));
+    m.on('click', (e) => cb.current.onPress?.({ lat: e.lngLat.lat, lng: e.lngLat.lng }));
     m.on('move', (e) => cb.current.onRegionChanging?.(info(e)));
     m.on('moveend', (e) => cb.current.onRegionChanged?.(info(e)));
     setMap(m);
@@ -154,9 +156,12 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
       map.setPaintProperty('fh-places-line', 'line-color', ov.line);
     };
     draw();
+    // 'styledata' can fire before the style reports loaded; 'idle' is a reliable catch-up
     map.on('styledata', draw);
+    map.on('idle', draw);
     return () => {
       map.off('styledata', draw);
+      map.off('idle', draw);
     };
   }, [map, placeData, pathData, pathColor, ov.fill, ov.line]);
 
@@ -220,6 +225,46 @@ export function MapMarker({
       mk.remove();
     };
   }, [map, el, anchor, coord.lat, coord.lng]);
+
+  return createPortal(children, el);
+}
+
+export function DraggablePin({
+  coord,
+  onDrag,
+  onDragEnd,
+  children,
+}: {
+  coord: LatLng;
+  onDrag?: (p: LatLng) => void;
+  onDragEnd: (p: LatLng) => void;
+  children: ReactElement;
+}) {
+  const map = useContext(MapCtx);
+  const el = useMemo(() => document.createElement('div'), []);
+  const marker = useRef<maplibregl.Marker | null>(null);
+  const cbs = useRef({ onDrag, onDragEnd });
+  useEffect(() => {
+    cbs.current = { onDrag, onDragEnd };
+  });
+
+  useEffect(() => {
+    if (!map) return;
+    const mk = new maplibregl.Marker({ element: el, anchor: 'bottom', draggable: true }).setLngLat([coord.lng, coord.lat]).addTo(map);
+    const pos = () => ({ lat: mk.getLngLat().lat, lng: mk.getLngLat().lng });
+    mk.on('drag', () => cbs.current.onDrag?.(pos()));
+    mk.on('dragend', () => cbs.current.onDragEnd(pos()));
+    marker.current = mk;
+    return () => {
+      mk.remove();
+      marker.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, el]);
+
+  useEffect(() => {
+    marker.current?.setLngLat([coord.lng, coord.lat]);
+  }, [coord.lat, coord.lng]);
 
   return createPortal(children, el);
 }

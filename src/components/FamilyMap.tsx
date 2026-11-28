@@ -9,6 +9,7 @@ import {
   Map,
   Marker,
   NativeUserLocation,
+  ViewAnnotation,
   type CameraRef,
   type ViewStateChangeEvent,
 } from '@maplibre/maplibre-react-native';
@@ -38,6 +39,8 @@ type Props = {
   onRegionChanged?: (r: RegionInfo) => void;
   /** force a map type for this map (defaults to the user's choice) */
   mapType?: MapStyleId;
+  /** tap on the map (not on a marker) */
+  onPress?: (p: LatLng) => void;
   /** where the (required) map credits button sits; keep it clear of overlays */
   attributionPosition?: { top?: number; bottom?: number; left?: number; right?: number };
   children?: ReactNode;
@@ -61,7 +64,7 @@ function toRegion(e: NativeSyntheticEvent<ViewStateChangeEvent>): RegionInfo {
 }
 
 export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
-  { style, initial, showUser, places, path, pathColor = '#4F46E5', onRegionChanging, onRegionChanged, mapType, attributionPosition, children },
+  { style, initial, showUser, places, path, pathColor = '#4F46E5', onRegionChanging, onRegionChanged, mapType, attributionPosition, onPress, children },
   ref,
 ) {
   const { id: styleId, dark, style: mapStyle } = useResolvedMapStyle(mapType);
@@ -115,6 +118,14 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
       attribution
       attributionPosition={(attributionPosition ?? { bottom: 8, left: 8 }) as never}
       touchPitch={false}
+      onPress={
+        onPress
+          ? (e) => {
+              const [lng, lat] = e.nativeEvent.lngLat;
+              onPress({ lat, lng });
+            }
+          : undefined
+      }
       onRegionIsChanging={onRegionChanging ? (e) => onRegionChanging(toRegion(e)) : undefined}
       onRegionDidChange={onRegionChanged ? (e) => onRegionChanged(toRegion(e)) : undefined}
     >
@@ -164,5 +175,32 @@ export function MapMarker({
     <Marker lngLat={[coord.lng, coord.lat]} anchor={anchor} onPress={onPress ? () => onPress() : undefined}>
       {children}
     </Marker>
+  );
+}
+
+/** A pin the user can drag (long-press then move on Android). */
+export function DraggablePin({
+  coord,
+  onDrag,
+  onDragEnd,
+  children,
+}: {
+  coord: LatLng;
+  onDrag?: (p: LatLng) => void;
+  onDragEnd: (p: LatLng) => void;
+  children: ReactElement;
+}) {
+  const at = (e: { nativeEvent: { lngLat: [number, number] } }) => ({ lng: e.nativeEvent.lngLat[0], lat: e.nativeEvent.lngLat[1] });
+  return (
+    <ViewAnnotation
+      id="fh-drag-pin"
+      lngLat={[coord.lng, coord.lat]}
+      anchor="bottom"
+      draggable
+      onDrag={onDrag ? (e) => onDrag(at(e)) : undefined}
+      onDragEnd={(e) => onDragEnd(at(e))}
+    >
+      {children}
+    </ViewAnnotation>
   );
 }

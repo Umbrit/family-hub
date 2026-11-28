@@ -1,19 +1,31 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { FamilyMap, type FamilyMapRef, type RegionInfo } from '@/components/FamilyMap';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { DraggablePin, FamilyMap, type FamilyMapRef, type LatLng } from '@/components/FamilyMap';
+import { Slider } from '@/components/Slider';
 import { Avatar, Button, Card, Chip, Divider, Field, SectionTitle, type IconName } from '@/components/ui';
 import { distance } from '@/lib/format';
 import { errorMessage, supabase } from '@/lib/supabase';
-import { ui } from '@/lib/ui';
 import { PLACE_ICONS, useColors } from '@/lib/theme';
 import type { AlertPref } from '@/lib/types';
+import { ui } from '@/lib/ui';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
 
-const RADII = [75, 150, 250, 500, 1000, 2000];
+const ZONE_MIN = 50;
+const ZONE_MAX = 2000;
+/** snap to tidy sizes: 10 m steps when small, coarser when big */
+const roundZone = (v: number) => (v < 200 ? Math.round(v / 10) * 10 : v < 1000 ? Math.round(v / 25) * 25 : Math.round(v / 100) * 100);
+
+async function currentPosition(): Promise<LatLng | null> {
+  const timeout = new Promise<null>((r) => setTimeout(() => r(null), 8000));
+  const fresh = await Promise.race([Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }).catch(() => null), timeout]);
+  if (fresh) return { lat: fresh.coords.latitude, lng: fresh.coords.longitude };
+  const last = await Location.getLastKnownPositionAsync().catch(() => null);
+  return last ? { lat: last.coords.latitude, lng: last.coords.longitude } : null;
+}
 
 export default function PlaceEditor() {
   const c = useColors();
@@ -27,31 +39,62 @@ export default function PlaceEditor() {
   const [name, setName] = useState(existing?.name ?? '');
   const [icon, setIcon] = useState<string>(existing?.icon ?? 'home');
   const [radius, setRadius] = useState(existing?.radius ?? 150);
-  const [center, setCenter] = useState({ latitude: existing?.lat ?? 0, longitude: existing?.lng ?? 0 });
+  const [pin, setPin] = useState<LatLng | null>(existing ? { lat: existing.lat, lng: existing.lng } : null);
   const [address, setAddress] = useState(existing?.address ?? '');
   const [search, setSearch] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [locating, setLocating] = useState(isNew);
   const [busy, setBusy] = useState(false);
   const [prefs, setPrefs] = useState<Record<string, AlertPref>>({});
-  const [haveCenter, setHaveCenter] = useState(!!existing);
 
-  // start new places at the user's current position
-  useEffect(() => {
-    if (!isNew) return;
-    (async () => {
+  const lookupAddress = useCallback(async (p: LatLng) => {
+    try {
+      const [g] = await Location.reverseGeocodeAsync({ latitude: p.lat, longitude: p.lng });
+      if (g) setAddress([[g.streetNumber, g.street].filter(Boolean).join(' '), g.city].filter(Boolean).join(', ') || g.name || '');
+    } catch {
+      // best effort
+    }
+  }, []);
+
+  /** frame the whole zone with a little room around it */
+  const fitZone = useCallback((p: LatLng | null, r: number) => {
+    if (!p) return;
+    const dLat = (r * 1.7) / 111_320;
+    const dLng = (r * 1.7) / (111_320 * Math.cos((p.lat * Math.PI) / 180));
+    map.current?.fit(
+      [
+        { lat: p.lat - dLat, lng: p.lng - dLng },
+        { lat: p.lat + dLat, lng: p.lng + dLng },
+      ],
+      { top: 70, bottom: 40, left: 30, right: 30 },
+    );
+  }, []);
+
+  const moveTo = useCallback(
+    (p: LatLng, frame: boolean) => {
+      setPin(p);
+      lookupAddress(p);
+      if (frame) fitZone(p, radius);
+    },
+    [lookupAddress, fitZone, radius],
+  );
+
+  const locateMe = useCallback(async () => {
+    setLocating(true);
+    let p = await currentPosition();
+    if (!p) {
       const me = members.find((m) => m.id === session?.user.id)?.location;
-      let lat = me?.lat;
-      let lng = me?.lng;
-      if (lat == null) {
-        const last = await Location.getLastKnownPositionAsync().catch(() => null);
-        lat = last?.coords.latitude;
-        lng = last?.coords.longitude;
-      }
-      if (lat != null && lng != null) {
-        setCenter({ latitude: lat, longitude: lng });
-        map.current?.focus({ lat, lng }, 16);
-        setHaveCenter(true);
-      }
-    })();
+      if (me) p = { lat: me.lat, lng: me.lng };
+    }
+    setLocating(false);
+    if (p) moveTo(p, true);
+    else ui.error('Couldn’t find your location', 'Search for an address or tap the map to drop the pin.');
+  }, [members, session?.user.id, moveTo]);
+
+  // new places start where you are right now
+  useEffect(() => {
+    if (isNew) locateMe();
+    else if (existing) setTimeout(() => fitZone({ lat: existing.lat, lng: existing.lng }, existing.radius), 400);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isNew]);
 
@@ -62,49 +105,31 @@ export default function PlaceEditor() {
       .select('*')
       .eq('user_id', session.user.id)
       .eq('place_id', id)
-      .then(({ data }) => setPrefs(Object.fromEntries(((data ?? []) as AlertPref[]).map((p) => [p.subject_id, p]))));
+      .then(({ data }: { data: AlertPref[] | null }) => setPrefs(Object.fromEntries((data ?? []).map((p) => [p.subject_id, p]))));
   }, [id, isNew, session]);
 
-  const onMoving = (r: RegionInfo) => setCenter({ latitude: r.lat, longitude: r.lng });
-
-  const onRegion = async (r: RegionInfo) => {
-    setCenter({ latitude: r.lat, longitude: r.lng });
-    // zoomed out to country level = no real spot chosen yet
-    const precise = r.zoom >= 11;
-    setHaveCenter(precise);
-    if (!precise) return;
-    try {
-      const [g] = await Location.reverseGeocodeAsync({ latitude: r.lat, longitude: r.lng });
-      if (g) setAddress([g.streetNumber, g.street].filter(Boolean).join(' ') || g.name || g.city || '');
-    } catch {
-      // geocoding is best-effort
-    }
-  };
-
   const doSearch = async () => {
-    if (!search.trim()) return;
+    const q = search.trim();
+    if (!q) return;
+    setSearching(true);
     try {
-      const [hit] = await Location.geocodeAsync(search.trim());
-      if (!hit) return ui.error('Address not found', 'Try a fuller address, or move the map to the spot.');
-      map.current?.focus({ lat: hit.latitude, lng: hit.longitude }, 16);
+      const [hit] = await Location.geocodeAsync(q);
+      if (!hit) return ui.error('Address not found', 'Try a fuller address, or tap the map to drop the pin.');
+      moveTo({ lat: hit.latitude, lng: hit.longitude }, true);
+      setSearch('');
     } catch (e) {
       ui.error('Search failed', errorMessage(e));
+    } finally {
+      setSearching(false);
     }
   };
 
   const save = async () => {
     if (!circle || !session) return;
     if (!name.trim()) return ui.error('Give this place a name');
-    if (!haveCenter) return ui.error('Choose the spot', 'Search for an address or zoom the map in to the exact place.');
+    if (!pin) return ui.error('Choose the spot', 'Search for an address, or tap the map to drop the pin.');
     setBusy(true);
-    const row = {
-      name: name.trim(),
-      icon,
-      radius,
-      lat: center.latitude,
-      lng: center.longitude,
-      address: address || null,
-    };
+    const row = { name: name.trim(), icon, radius, lat: pin.lat, lng: pin.lng, address: address || null };
     const { error } = isNew
       ? await supabase.from('places').insert({ ...row, circle_id: circle.id, created_by: session.user.id })
       : await supabase.from('places').update(row).eq('id', id);
@@ -140,101 +165,155 @@ export default function PlaceEditor() {
   const others = members.filter((m) => m.id !== session?.user.id);
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Stack.Screen options={{ title: isNew ? 'New place' : existing?.name ?? 'Place' }} />
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
-        <View style={{ height: 300 }}>
-          <FamilyMap
-            ref={map}
-            style={StyleSheet.absoluteFill}
-            showUser
-            initial={existing ? { lat: existing.lat, lng: existing.lng, zoom: 16 } : undefined}
-            places={[{ id: 'editing', lat: center.latitude, lng: center.longitude, radius }]}
-            onRegionChanging={onMoving}
-            onRegionChanged={onRegion}
+
+      {/* map stays put (not inside the scroll view) so dragging the pin never scrolls the page */}
+      <View style={styles.mapBox}>
+        <FamilyMap
+          ref={map}
+          style={StyleSheet.absoluteFill}
+          showUser
+          initial={existing ? { lat: existing.lat, lng: existing.lng, zoom: 16 } : undefined}
+          places={pin ? [{ id: 'editing', lat: pin.lat, lng: pin.lng, radius }] : []}
+          onPress={(p) => moveTo(p, false)}
+          attributionPosition={{ bottom: 8, left: 8 }}
+        >
+          {pin ? (
+            <DraggablePin key={icon} coord={pin} onDrag={setPin} onDragEnd={(p) => moveTo(p, false)}>
+              <View style={styles.pinWrap}>
+                <View style={[styles.pinHead, { backgroundColor: c.primary }]}>
+                  <Ionicons name={icon as IconName} size={20} color="#fff" />
+                </View>
+                <View style={[styles.pinTail, { borderTopColor: c.primary }]} />
+              </View>
+            </DraggablePin>
+          ) : undefined}
+        </FamilyMap>
+
+        <View style={[styles.searchBar, { backgroundColor: c.card }]}>
+          <Ionicons name="search" size={18} color={c.textMuted} />
+          <TextInput
+            value={search}
+            onChangeText={setSearch}
+            onSubmitEditing={doSearch}
+            returnKeyType="search"
+            placeholder="Search for an address"
+            placeholderTextColor={c.textMuted}
+            style={{ flex: 1, marginLeft: 8, color: c.text, fontSize: 15 }}
           />
-          <View pointerEvents="none" style={styles.centerPin}>
-            <Ionicons name="location" size={40} color={c.primary} />
-          </View>
-          <View style={[styles.searchBar, { backgroundColor: c.card }]}>
-            <Ionicons name="search" size={18} color={c.textMuted} />
-            <TextInput
-              value={search}
-              onChangeText={setSearch}
-              onSubmitEditing={doSearch}
-              returnKeyType="search"
-              placeholder="Search address"
-              placeholderTextColor={c.textMuted}
-              style={{ flex: 1, marginLeft: 8, color: c.text, fontSize: 15 }}
-            />
-          </View>
+          {searching && <ActivityIndicator size="small" color={c.primary} />}
         </View>
 
-        <View style={{ padding: 16 }}>
-          {!!address && <Text style={{ color: c.textMuted, marginBottom: 12 }}>📍 {address}</Text>}
-          <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Home, School, Grandma's" maxLength={40} />
-
-          <SectionTitle>Icon</SectionTitle>
-          <View style={styles.icons}>
-            {PLACE_ICONS.map((i) => (
-              <Pressable
-                key={i}
-                onPress={() => setIcon(i)}
-                style={[styles.iconBtn, { backgroundColor: icon === i ? c.primary : c.input }]}
-              >
-                <Ionicons name={i as IconName} size={22} color={icon === i ? '#fff' : c.text} />
-              </Pressable>
-            ))}
+        <View style={styles.hintRow} pointerEvents="box-none">
+          <View style={[styles.hint, { backgroundColor: c.card }]}>
+            {locating ? <ActivityIndicator size="small" color={c.primary} /> : <Ionicons name="hand-left" size={14} color={c.primary} />}
+            <Text style={{ color: c.text, fontSize: 13, fontWeight: '600' }}>
+              {locating ? 'Finding your location…' : 'Drag the pin or tap the map'}
+            </Text>
           </View>
+          <Pressable
+            onPress={locateMe}
+            accessibilityLabel="Use my location"
+            style={({ pressed }) => [styles.myLoc, { backgroundColor: c.card, opacity: pressed ? 0.7 : 1 }]}
+          >
+            <Ionicons name="locate" size={22} color={c.primary} />
+          </Pressable>
+        </View>
+      </View>
 
-          <SectionTitle>Alert radius · {distance(radius)}</SectionTitle>
-          <View style={styles.chips}>
-            {RADII.map((r) => (
-              <Chip key={r} label={distance(r)} active={radius === r} onPress={() => setRadius(r)} />
-            ))}
-          </View>
-          <Text style={{ color: c.textMuted, fontSize: 13, marginBottom: 20 }}>
-            Bigger is more reliable in areas with weak GPS; smaller is more precise.
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+        <View style={[styles.addr, { backgroundColor: c.card }]}>
+          <Ionicons name="location" size={18} color={c.primary} />
+          <Text style={{ color: address ? c.text : c.textMuted, flex: 1, fontSize: 14.5 }} numberOfLines={2}>
+            {address || (pin ? 'Spot chosen on the map' : 'Pick a spot on the map')}
           </Text>
-
-          <Button title={isNew ? 'Save place' : 'Save changes'} onPress={save} loading={busy} />
-
-          {!isNew && others.length > 0 && (
-            <>
-              <SectionTitle>Your alerts for this place</SectionTitle>
-              <Card>
-                {others.map((m, i) => {
-                  const p = prefs[m.id];
-                  return (
-                    <View key={m.id}>
-                      {i > 0 && <Divider />}
-                      <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, gap: 10 }}>
-                        <Avatar name={m.display_name} color={m.avatar_color} size={36} />
-                        <Text style={{ flex: 1, color: c.text, fontWeight: '600', fontSize: 15 }}>{m.display_name}</Text>
-                        <Chip label="Arrives" active={p?.notify_arrive ?? true} onPress={() => setPref(m.id, 'notify_arrive', !(p?.notify_arrive ?? true))} />
-                        <Chip label="Leaves" active={p?.notify_leave ?? true} onPress={() => setPref(m.id, 'notify_leave', !(p?.notify_leave ?? true))} />
-                      </View>
-                    </View>
-                  );
-                })}
-              </Card>
-            </>
-          )}
-
-          {!isNew && <Button title="Delete place" variant="ghost" onPress={remove} style={{ marginTop: 4 }} />}
         </View>
+
+        <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Home, School, Grandma’s" maxLength={40} />
+
+        <SectionTitle>Icon</SectionTitle>
+        <View style={styles.icons}>
+          {PLACE_ICONS.map((i) => (
+            <Pressable key={i} onPress={() => setIcon(i)} style={[styles.iconBtn, { backgroundColor: icon === i ? c.primary : c.input }]}>
+              <Ionicons name={i as IconName} size={22} color={icon === i ? '#fff' : c.text} />
+            </Pressable>
+          ))}
+        </View>
+
+        <View style={styles.zoneHead}>
+          <Text style={[styles.zoneTitle, { color: c.textMuted }]}>ZONE</Text>
+          <View style={[styles.zonePill, { backgroundColor: c.primarySoft }]}>
+            <Text style={{ color: c.primary, fontWeight: '800', fontSize: 14 }}>{distance(radius)} around the pin</Text>
+          </View>
+        </View>
+        <View style={[styles.zoneCard, { backgroundColor: c.card }]}>
+          <Slider
+            value={radius}
+            min={ZONE_MIN}
+            max={ZONE_MAX}
+            round={roundZone}
+            onChange={setRadius}
+            onComplete={(r) => fitZone(pin, r)}
+            accessibilityLabel="Zone size"
+          />
+          <View style={styles.zoneScale}>
+            <Text style={{ color: c.textMuted, fontSize: 12 }}>{distance(ZONE_MIN)}</Text>
+            <Text style={{ color: c.textMuted, fontSize: 12 }}>{distance(ZONE_MAX)}</Text>
+          </View>
+          <Text style={{ color: c.textMuted, fontSize: 13, lineHeight: 18, marginTop: 6 }}>
+            You’ll get an alert when someone enters or leaves this zone. A bigger zone works better where GPS is weak.
+          </Text>
+        </View>
+
+        <Button title={isNew ? 'Save place' : 'Save changes'} onPress={save} loading={busy} style={{ marginTop: 16 }} />
+
+        {!isNew && others.length > 0 && (
+          <>
+            <SectionTitle>Your alerts for this place</SectionTitle>
+            <Card>
+              {others.map((m, i) => {
+                const p = prefs[m.id];
+                return (
+                  <View key={m.id}>
+                    {i > 0 && <Divider />}
+                    <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, gap: 10 }}>
+                      <Avatar name={m.display_name} color={m.avatar_color} size={36} />
+                      <Text style={{ flex: 1, color: c.text, fontWeight: '600', fontSize: 15 }}>{m.display_name}</Text>
+                      <Chip label="Arrives" active={p?.notify_arrive ?? true} onPress={() => setPref(m.id, 'notify_arrive', !(p?.notify_arrive ?? true))} />
+                      <Chip label="Leaves" active={p?.notify_leave ?? true} onPress={() => setPref(m.id, 'notify_leave', !(p?.notify_leave ?? true))} />
+                    </View>
+                  </View>
+                );
+              })}
+            </Card>
+          </>
+        )}
+
+        {!isNew && <Button title="Delete place" variant="ghost" onPress={remove} style={{ marginTop: 4 }} />}
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  centerPin: { position: 'absolute', left: '50%', top: '50%', marginLeft: -20, marginTop: -38 },
+  mapBox: { height: 330 },
   searchBar: {
-    position: 'absolute', top: 12, left: 12, right: 12, height: 44, borderRadius: 12, flexDirection: 'row', alignItems: 'center',
+    position: 'absolute', top: 12, left: 12, right: 12, height: 46, borderRadius: 14, flexDirection: 'row', alignItems: 'center',
     paddingHorizontal: 12, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, elevation: 4,
   },
-  icons: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 16 },
+  hintRow: { position: 'absolute', left: 12, right: 12, bottom: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 10 },
+  hint: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 34, borderRadius: 17, elevation: 3, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 4 },
+  myLoc: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6 },
+  pinWrap: { alignItems: 'center', width: 44, height: 54 },
+  pinHead: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: '#fff' },
+  pinTail: { width: 0, height: 0, borderLeftWidth: 7, borderRightWidth: 7, borderTopWidth: 10, borderLeftColor: 'transparent', borderRightColor: 'transparent', marginTop: -2 },
+  addr: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 14, marginBottom: 14 },
+  icons: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 6 },
   iconBtn: { width: 46, height: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
+  zoneHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 16, marginBottom: 8, marginHorizontal: 4 },
+  zoneTitle: { fontSize: 13, fontWeight: '700', letterSpacing: 0.6 },
+  zonePill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
+  zoneCard: { borderRadius: 18, paddingHorizontal: 16, paddingVertical: 10 },
+  zoneScale: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -4 },
 });

@@ -1,14 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
 import { useCallback, useEffect, useState } from 'react';
 import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { CheckInModal } from '@/components/SafetySheets';
-import { Avatar, Empty, PillButton, ScreenHeader } from '@/components/ui';
+import { Avatar, Empty, IconButton, PillButton, ScreenHeader } from '@/components/ui';
 import { clockTime, dayLabel } from '@/lib/format';
 import { errorMessage, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
 import type { Message } from '@/lib/types';
-import { ui } from '@/lib/ui';
+import { ui, type ActionOption } from '@/lib/ui';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
 
@@ -18,35 +19,41 @@ const GROUP_MS = 5 * 60 * 1000;
 export default function Chat() {
   const c = useColors();
   const { session } = useAuth();
-  const { circle, memberById } = useFamily();
+  const { circle, memberById, isAdmin } = useFamily();
+  const [clearedAt, setClearedAt] = useState<string | null | undefined>(undefined); // undefined = not loaded yet
   const [msgs, setMsgs] = useState<Message[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [text, setText] = useState('');
   const [checkIn, setCheckIn] = useState(false);
   const [more, setMore] = useState(true);
 
-  const load = useCallback(async () => {
-    if (!circle) return;
-    const { data } = await supabase
-      .from('messages')
-      .select('*')
+  // when you cleared the chat for yourself (older messages stay hidden for you)
+  useEffect(() => {
+    if (!circle || !session) return;
+    supabase
+      .from('circle_members')
+      .select('chat_cleared_at')
       .eq('circle_id', circle.id)
-      .order('created_at', { ascending: false })
-      .limit(PAGE);
+      .eq('user_id', session.user.id)
+      .maybeSingle()
+      .then(({ data }: { data: { chat_cleared_at: string | null } | null }) => setClearedAt(data?.chat_cleared_at ?? null));
+  }, [circle, session]);
+
+  const load = useCallback(async () => {
+    if (!circle || clearedAt === undefined) return;
+    let q = supabase.from('messages').select('*').eq('circle_id', circle.id);
+    if (clearedAt) q = q.gt('created_at', clearedAt);
+    const { data } = await q.order('created_at', { ascending: false }).limit(PAGE);
     setMsgs((data ?? []) as Message[]);
     setMore((data?.length ?? 0) === PAGE);
     setLoaded(true);
-  }, [circle]);
+  }, [circle, clearedAt]);
 
   const loadOlder = async () => {
     if (!circle || !more || msgs.length === 0) return;
-    const { data } = await supabase
-      .from('messages')
-      .select('*')
-      .eq('circle_id', circle.id)
-      .lt('created_at', msgs[msgs.length - 1].created_at)
-      .order('created_at', { ascending: false })
-      .limit(PAGE);
+    let q = supabase.from('messages').select('*').eq('circle_id', circle.id).lt('created_at', msgs[msgs.length - 1].created_at);
+    if (clearedAt) q = q.gt('created_at', clearedAt);
+    const { data } = await q.order('created_at', { ascending: false }).limit(PAGE);
     setMsgs((m) => [...m, ...((data ?? []) as Message[])]);
     setMore((data?.length ?? 0) === PAGE);
   };
@@ -59,6 +66,10 @@ export default function Chat() {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `circle_id=eq.${circle.id}` }, (p: { new: Message }) => {
         const m = p.new;
         setMsgs((prev) => (prev.some((x) => x.id === m.id) ? prev : [m, ...prev]));
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'messages' }, (p: { old: { id?: string } }) => {
+        const gone = p.old?.id;
+        if (gone) setMsgs((prev) => prev.filter((x) => x.id !== gone));
       })
       .subscribe();
     return () => {
@@ -86,17 +97,82 @@ export default function Chat() {
 
   const plain = (m?: Message) => !!m && m.kind === 'text';
 
+  const messageMenu = async (m: Message) => {
+    const canDelete = m.user_id === session?.user.id || isAdmin;
+    const options: ActionOption[] = [{ label: 'Copy text', icon: 'copy' }];
+    if (canDelete) options.push({ label: 'Delete message', icon: 'trash', destructive: true });
+    const i = await ui.actions({ title: m.kind === 'text' ? 'Message' : m.kind === 'sos' ? 'SOS alert' : m.kind === 'checkin' ? 'Check-in' : 'Note', message: m.body.slice(0, 120), options });
+    if (i === 0) {
+      await Clipboard.setStringAsync(m.body);
+      ui.toast('Copied');
+    } else if (i === 1 && canDelete) {
+      const ok = await ui.confirm({
+        title: 'Delete this message?',
+        message: 'It will be removed for everyone in the circle.',
+        confirmLabel: 'Delete',
+        destructive: true,
+      });
+      if (!ok) return;
+      const { error } = await supabase.from('messages').delete().eq('id', m.id);
+      if (error) return ui.error('Could not delete', errorMessage(error));
+      setMsgs((prev) => prev.filter((x) => x.id !== m.id));
+      ui.toast('Message deleted');
+    }
+  };
+
+  const chatMenu = async () => {
+    if (!circle) return;
+    const options: ActionOption[] = [{ label: 'Clear chat for me', icon: 'eye-off', hint: 'Hides earlier messages on your account only' }];
+    if (isAdmin) options.push({ label: 'Clear chat for everyone', icon: 'trash', hint: 'Deletes every message in this circle', destructive: true });
+    const i = await ui.actions({ title: `${circle.name} chat`, options });
+    if (i === 0) {
+      const ok = await ui.confirm({
+        title: 'Clear chat for you?',
+        message: 'Earlier messages will be hidden on your account. Everyone else still sees them.',
+        confirmLabel: 'Clear',
+        icon: 'eye-off',
+      });
+      if (!ok) return;
+      const { error } = await supabase.rpc('clear_chat', { p_circle: circle.id, p_everyone: false });
+      if (error) return ui.error('Could not clear chat', errorMessage(error));
+      setClearedAt(new Date().toISOString());
+      setMsgs([]);
+      ui.toast('Chat cleared for you');
+    } else if (i === 1 && isAdmin) {
+      const ok = await ui.confirm({
+        title: 'Clear chat for everyone?',
+        message: 'Every message in this circle will be deleted for all members. This can’t be undone.',
+        confirmLabel: 'Delete all',
+        destructive: true,
+      });
+      if (!ok) return;
+      const { error } = await supabase.rpc('clear_chat', { p_circle: circle.id, p_everyone: true });
+      if (error) return ui.error('Could not clear chat', errorMessage(error));
+      await load();
+      ui.toast('Chat cleared for everyone');
+    }
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <ScreenHeader
         title="Chat"
         subtitle={circle?.name}
-        right={<PillButton icon="checkmark-done" label="Check in" onPress={() => setCheckIn(true)} />}
+        right={
+          <>
+            <PillButton icon="checkmark-done" label="Check in" onPress={() => setCheckIn(true)} />
+            <IconButton icon="ellipsis-horizontal" label="Chat options" onPress={chatMenu} size={38} background={c.input} color={c.text} />
+          </>
+        }
       />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {loaded && msgs.length === 0 ? (
           <View style={{ flex: 1, justifyContent: 'center' }}>
-            <Empty icon="chatbubbles" title="Say hello 👋" body="Messages, check-ins and SOS alerts for your circle show up here." />
+            <Empty
+              icon="chatbubbles"
+              title="Say hello 👋"
+              body={clearedAt ? 'You cleared this chat. New messages will show up here.' : 'Messages, check-ins and SOS alerts for your circle show up here.'}
+            />
           </View>
         ) : (
           <FlatList
@@ -126,7 +202,9 @@ export default function Chat() {
                 return (
                   <View>
                     {day}
-                    <Text style={[styles.system, { color: c.textMuted }]}>{m.body}</Text>
+                    <Text style={[styles.system, { color: c.textMuted }]} onLongPress={() => messageMenu(m)} suppressHighlighting>
+                      {m.body}
+                    </Text>
                   </View>
                 );
               }
@@ -136,7 +214,11 @@ export default function Chat() {
                 return (
                   <View>
                     {day}
-                    <Pressable onPress={() => openMap(m)} style={[styles.event, { backgroundColor: c.card, borderColor: tone + '55' }]}>
+                    <Pressable
+                      onPress={() => openMap(m)}
+                      onLongPress={() => messageMenu(m)}
+                      style={[styles.event, { backgroundColor: c.card, borderColor: tone + '55' }]}
+                    >
                       <View style={[styles.eventIcon, { backgroundColor: tone + '1A' }]}>
                         <Ionicons name={sos ? 'alert-circle' : 'checkmark-circle'} size={24} color={tone} />
                       </View>
@@ -163,9 +245,12 @@ export default function Chat() {
                         {!groupedWithNewer && <Avatar name={author?.display_name ?? '?'} color={author?.avatar_color ?? '#999'} size={30} />}
                       </View>
                     )}
-                    <View
-                      style={[
+                    <Pressable
+                      onLongPress={() => messageMenu(m)}
+                      delayLongPress={300}
+                      style={({ pressed }) => [
                         styles.bubble,
+                        { opacity: pressed ? 0.85 : 1 },
                         mine
                           ? { backgroundColor: c.primary, borderBottomRightRadius: groupedWithNewer ? 20 : 6 }
                           : { backgroundColor: c.card, borderBottomLeftRadius: groupedWithNewer ? 20 : 6 },
@@ -182,7 +267,7 @@ export default function Chat() {
                           {clockTime(m.created_at)}
                         </Text>
                       )}
-                    </View>
+                    </Pressable>
                   </View>
                 </View>
               );

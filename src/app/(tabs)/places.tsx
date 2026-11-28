@@ -48,7 +48,7 @@ export default function Places() {
                   {p.name}
                 </Text>
                 <Text style={{ color: c.textMuted, fontSize: 13, marginTop: 2 }} numberOfLines={1}>
-                  {[p.address, `${distance(p.radius)} radius`].filter(Boolean).join(' · ')}
+                  {[p.address, `${distance(p.radius)} zone`].filter(Boolean).join(' · ')}
                 </Text>
                 {here.length > 0 && (
                   <View style={styles.hereRow}>
