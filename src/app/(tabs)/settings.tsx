@@ -268,6 +268,8 @@ export default function Settings() {
           <Row icon="bug" title="Report a bug" subtitle="Something not working right?" onPress={() => setFeedback('bug')} />
           <Divider />
           <Row icon="bulb" title="Feedback & ideas" subtitle="Suggest a feature or tell us what you think" onPress={() => setFeedback('idea')} />
+          <Divider />
+          <Row icon="chatbubbles" title="Your reports" subtitle="Replies and fixes for what you’ve sent" onPress={() => router.push('/reports')} />
         </Card>
 
         <SectionTitle>About</SectionTitle>

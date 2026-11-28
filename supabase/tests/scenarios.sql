@@ -279,14 +279,77 @@ select t_eq('stranger sees only own profile', (select count(*)::int from profile
 select t_as(t_id('Dad'));
 select t_eq('Dad sees all 4 family locations', (select count(*)::int from member_locations), 4);
 select t_eq('Dad sees family chat', (select count(*)::int from messages) > 0, true);
--- feedback: anyone can send it, nobody can read it back through the app
+-- support inbox: report in the app → email to the developer → reply page → notification
 insert into feedback (kind, message, app_version, device) values ('bug', 'Map stays blank', 'Family Hub 1.1.0', 'Pixel 7 · Android 15');
-select t_eq('sent feedback is not readable in the app', (select count(*)::int from feedback), 0);
+select t_eq('reporter sees own report', (select count(*)::int from feedback), 1);
 do $$ begin
   insert into feedback (user_id, kind, message) values (t_id('Mom'), 'idea', 'pretending to be Mom');
   raise exception 'FAIL: feedback sent as someone else';
 exception when insufficient_privilege then raise notice 'ok  feedback can''t be sent as someone else';
 end $$;
+do $$ begin
+  perform count(*) from feedback_tokens;
+  raise exception 'FAIL: reply secrets readable';
+exception when insufficient_privilege then raise notice 'ok  reply-link secrets are not readable in the app';
+end $$;
+select t_as(t_id('Mom'));
+select t_eq('others can''t see your report', (select count(*)::int from feedback), 0);
+do $$ begin
+  insert into feedback_messages (feedback_id, body) values ((select max(id) from feedback), 'butting in');
+  raise exception 'FAIL: wrote into someone else''s report';
+exception when insufficient_privilege then raise notice 'ok  can''t write into someone else''s report';
+end $$;
+reset role;
+select t_eq('report emailed to the developer',
+  (select count(*)::int from net.sent where url = 'https://formsubmit.co/ajax/' || support_inbox()
+     and body->>'Message' = 'Map stays blank' and body->>'From' = 'Dad' and body->>'Reply or mark as fixed' like '%/reply/?id=%&t=%'), 1);
+do $$
+declare fid bigint := (select id from feedback where message = 'Map stays blank'); tok uuid; r jsonb;
+begin
+  tok := (select token from feedback_tokens where feedback_id = fid);
+  perform set_config('request.jwt.claim.sub', '', false);  -- the reply page has no login
+  set local role anon;
+  begin
+    perform support_thread(fid, gen_random_uuid());
+    raise exception 'FAIL: wrong link accepted';
+  exception when sqlstate '28000' then raise notice 'ok  reply page rejects a wrong link';
+  end;
+  r := support_thread(fid, tok);
+  perform t_eq('reply page shows the report', r->>'message' || ' / ' || (r->>'from'), 'Map stays blank / Dad');
+  perform support_reply(fid, tok, 'Fixed in today''s update', 'fixed');
+  reset role;
+  perform t_eq('report marked fixed', (select status from feedback where id = fid), 'fixed');
+  perform t_eq('reporter notified', (select title || ' | ' || body from notifications where user_id = t_id('Dad') and kind = 'support'),
+    'Your bug report is fixed ✅ | Fixed in today''s update');
+  perform t_eq('notification opens the report', (select (data->>'feedback_id')::bigint from notifications where user_id = t_id('Dad') and kind = 'support'), fid);
+end $$;
+set role authenticated;
+select t_as(t_id('Dad'));
+select t_eq('reporter sees the reply', (select body from feedback_messages where from_team), 'Fixed in today''s update');
+insert into feedback_messages (feedback_id, body) values ((select id from feedback where message = 'Map stays blank'), 'Still blank on my tablet');
+do $$ begin
+  insert into feedback_messages (feedback_id, body, from_team) values ((select id from feedback where message = 'Map stays blank'), 'I am the team', true);
+  raise exception 'FAIL: reporter posted as the team';
+exception when insufficient_privilege then raise notice 'ok  reporters can''t post as the team';
+end $$;
+select t_eq('follow-up reopens the report', (select status from feedback where message = 'Map stays blank'), 'open');
+insert into feedback (kind, message) select 'idea', 'idea ' || i from generate_series(1, 9) i;
+do $$ begin
+  insert into feedback (kind, message) values ('idea', 'one too many');
+  raise exception 'FAIL: no daily limit';
+exception when raise_exception then
+  if sqlerrm like 'FAIL%' then raise; end if;
+  raise notice 'ok  reports limited to 10 a day';
+end $$;
+reset role;
+set fh.no_email = on;
+select set_config('request.jwt.claim.sub', '', false);  -- not on behalf of anyone
+insert into feedback (kind, message) values ('idea', 'added by maintenance');
+reset fh.no_email;
+select t_eq('maintenance reports are not emailed', (select count(*)::int from net.sent where body->>'Message' = 'added by maintenance'), 0);
+select t_eq('follow-up emailed too', (select count(*)::int from net.sent where body->>'_subject' = 'Dad added details to their bug report · Family Hub'), 1);
+set role authenticated;
+select t_as(t_id('Dad'));
 -- chat: delete own messages, admins delete any, clear for me / for everyone
 select t_as(t_id('Ava'));
 do $$ declare n int; begin
@@ -367,6 +430,7 @@ select leave_circle((select circle_id from circle_members where user_id = t_id('
 select t_eq('empty circle deleted', (select count(*)::int from circles where name = 'Other family'), 0);
 
 reset role;
-select t_eq('feedback stored with sender', (select count(*)::int from feedback where kind = 'bug' and user_id is not null), 1);
+select t_eq('reports stored with sender', (select count(*)::int from feedback where user_id = t_id('Dad')), 10);
+select t_eq('maintenance report kept without sender', (select count(*)::int from feedback where user_id is null), 1);
 
 \echo ALL SCENARIOS PASSED

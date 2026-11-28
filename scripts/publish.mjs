@@ -51,6 +51,17 @@ if (noOta) {
   }
 }
 writeFileSync(join(OUT, '.nojekyll'), '');
+
+// the support reply page (site/reply) talks to the family server with the public anon key from .env
+const dotenv = existsSync(join(ROOT, '.env')) ? readFileSync(join(ROOT, '.env'), 'utf8') : '';
+const envVar = (k) => process.env[k] ?? dotenv.match(new RegExp(`^\\s*${k}\\s*=\\s*['"]?([^'"\\r\\n]+)`, 'm'))?.[1];
+const replyPage = join(OUT, 'reply', 'index.html');
+if (existsSync(replyPage)) {
+  const url = envVar('EXPO_PUBLIC_SUPABASE_URL');
+  const key = envVar('EXPO_PUBLIC_SUPABASE_ANON_KEY');
+  if (!url || !key) console.warn('warning: EXPO_PUBLIC_SUPABASE_URL / _ANON_KEY missing; the support reply page will not work');
+  else writeFileSync(replyPage, readFileSync(replyPage, 'utf8').replace('__SUPABASE_URL__', url).replace('__SUPABASE_ANON_KEY__', key));
+}
 // the APK is served straight from the website
 const apk = join(ROOT, 'family-hub.apk');
 if (existsSync(apk)) cpSync(apk, join(OUT, 'family-hub.apk'));

@@ -18,6 +18,7 @@ const KIND: Record<string, { icon: IconName; tone: (c: Colors) => string }> = {
   ping: { icon: 'hand-left', tone: (c) => c.primary },
   drive: { icon: 'car', tone: (c) => c.primary },
   join: { icon: 'people', tone: (c) => c.primary },
+  support: { icon: 'chatbubble-ellipses', tone: (c) => c.primary },
 };
 
 export default function Activity() {
@@ -54,6 +55,7 @@ export default function Activity() {
     const uid = n.data.user_id as string | undefined;
     const users = n.data.users as string[] | undefined;
     if (n.kind === 'chat' || n.kind === 'checkin') router.push('/(tabs)/chat');
+    else if (n.kind === 'support' && n.data.feedback_id != null) router.push({ pathname: '/report/[id]', params: { id: String(n.data.feedback_id) } });
     else if (uid) router.push({ pathname: '/member/[id]', params: { id: uid } });
     else if (users?.[0]) router.push({ pathname: '/member/[id]', params: { id: users[0] } });
   };

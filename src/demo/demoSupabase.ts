@@ -88,6 +88,14 @@ const db: Record<string, Row[]> = {
   ),
   push_tokens: [],
   client_errors: [],
+  feedback: [
+    { id: 1, user_id: ME, kind: 'bug', message: 'The map stayed on the US when I added a new place', status: 'fixed', created_at: ago(1500), updated_at: ago(90) },
+    { id: 2, user_id: ME, kind: 'idea', message: 'Could it remind someone if they forget to check in after school?', status: 'looking', created_at: ago(300), updated_at: ago(45) },
+  ],
+  feedback_messages: [
+    { id: 11, feedback_id: 1, from_team: true, body: 'Thanks for spotting this! It’s fixed in today’s update: new places now open right where you are.', created_at: ago(90) },
+    { id: 12, feedback_id: 2, from_team: true, body: 'Great idea, we’re working on it.', created_at: ago(45) },
+  ],
 };
 
 type Filter = (r: Row) => boolean;

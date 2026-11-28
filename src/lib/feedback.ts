@@ -1,18 +1,27 @@
 /**
- * "Report a bug" and "Send feedback": the message is saved on the family
- * server (table `feedback`) and the phone's email app opens addressed to the
- * developer with the app version and phone model filled in.
+ * "Report a bug" and "Feedback & ideas". A report is sent inside the app; the
+ * developer gets an email and answers from a private link, and the answer
+ * comes back as a notification and in Settings → Your reports.
  */
 import * as Application from 'expo-application';
-import * as Linking from 'expo-linking';
 import * as Updates from 'expo-updates';
 import { Platform } from 'react-native';
+import type { IconName } from '@/components/ui';
+import type { Colors } from './theme';
 import { supabase } from './supabase';
 
-/** where bug reports and feedback are emailed (change it here) */
-export const FEEDBACK_EMAIL = 'robloxamrit@gmail.com';
-
 export type FeedbackKind = 'bug' | 'idea';
+export type FeedbackStatus = 'open' | 'looking' | 'fixed' | 'need_info' | 'closed';
+export type Feedback = { id: number; kind: FeedbackKind; message: string; status: FeedbackStatus; created_at: string; updated_at: string };
+export type FeedbackMessage = { id: number; feedback_id: number; from_team: boolean; body: string; created_at: string };
+
+export const STATUS: Record<FeedbackStatus, { label: string; icon: IconName; hint: string; tone: (c: Colors) => string }> = {
+  open: { label: 'Sent', icon: 'paper-plane', hint: 'You’ll get a notification when there’s a reply.', tone: (c) => c.primary },
+  looking: { label: 'Looking into it', icon: 'search', hint: 'We’re on it. You’ll get a notification when there’s news.', tone: (c) => c.warning },
+  fixed: { label: 'Fixed', icon: 'checkmark-circle', hint: 'Sorted. Still seeing it? Add a message below.', tone: (c) => c.accent },
+  need_info: { label: 'Needs more info', icon: 'help-circle', hint: 'Could you add a few more details below?', tone: (c) => c.warning },
+  closed: { label: 'Closed', icon: 'archive', hint: 'Thanks for the feedback.', tone: (c) => c.textMuted },
+};
 
 export function deviceSummary(): string {
   const k = (Platform.constants ?? {}) as { Manufacturer?: string; Model?: string; Release?: string };
@@ -26,24 +35,19 @@ export function appSummary(): string {
   return `Family Hub ${Application.nativeApplicationVersion ?? ''} (update ${id})`.replace('  ', ' ');
 }
 
-/** Returns 'email' when the email app opened, 'saved' when only the server copy went. */
-export async function sendFeedback(kind: FeedbackKind, message: string): Promise<'email' | 'saved'> {
-  const app = appSummary();
-  const device = deviceSummary();
-  const saved = supabase
+/** Sends a report; resolves with its id. */
+export async function sendFeedback(kind: FeedbackKind, message: string): Promise<number> {
+  const { data, error } = await supabase
     .from('feedback')
-    .insert({ kind, message, app_version: app, device })
-    .then(
-      ({ error }) => !error,
-      () => false,
-    );
-  const subject = kind === 'bug' ? 'Family Hub bug report' : 'Family Hub feedback';
-  const body = `${message}\n\n—\n${app}\n${device}`;
-  try {
-    await Linking.openURL(`mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`);
-    return 'email';
-  } catch {
-    if (!(await saved)) throw new Error('No email app found and the server could not be reached');
-    return 'saved';
-  }
+    .insert({ kind, message, app_version: appSummary(), device: deviceSummary() })
+    .select('id')
+    .single();
+  if (error) throw error;
+  return (data as { id: number }).id;
+}
+
+/** Adds more details to one of your reports (the developer is emailed). */
+export async function addDetails(feedbackId: number, body: string): Promise<void> {
+  const { error } = await supabase.from('feedback_messages').insert({ feedback_id: feedbackId, body });
+  if (error) throw error;
 }
