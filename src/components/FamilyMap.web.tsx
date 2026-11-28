@@ -18,7 +18,6 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
-import { MapCredit } from '@/components/MapCredit';
 import { overlayColors, useResolvedMapStyle, type MapStyleId } from '@/lib/mapStyles';
 import type { Place } from '@/lib/types';
 
@@ -38,7 +37,6 @@ type Props = {
   onRegionChanging?: (r: RegionInfo) => void;
   onRegionChanged?: (r: RegionInfo) => void;
   mapType?: MapStyleId;
-  attributionPosition?: { top?: number; bottom?: number; left?: number; right?: number };
   onPress?: (p: LatLng) => void;
   children?: ReactNode;
 };
@@ -57,7 +55,7 @@ export function circlePolygon(lat: number, lng: number, radius: number, steps = 
 const MapCtx = createContext<maplibregl.Map | null>(null);
 
 export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
-  { style, initial, places, path, pathColor = '#4F46E5', onRegionChanging, onRegionChanged, mapType, attributionPosition, onPress, children },
+  { style, initial, places, path, pathColor = '#4F46E5', onRegionChanging, onRegionChanged, mapType, onPress, children },
   ref,
 ) {
   const box = useRef<HTMLDivElement | null>(null);
@@ -181,7 +179,6 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
     <View style={[{ overflow: 'hidden' }, style ?? { flex: 1 }]}>
       <div ref={box} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} />
       <MapCtx.Provider value={map}>{children}</MapCtx.Provider>
-      <MapCredit position={attributionPosition} imagery={styleId !== 'standard'} light={dark || styleId === 'satellite'} />
     </View>
   );
 });

@@ -157,7 +157,7 @@ export default function MapScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }} onLayout={(e) => setScreenH(e.nativeEvent.layout.height)}>
-      <FamilyMap ref={map} style={StyleSheet.absoluteFill} places={places} attributionPosition={{ top: insets.top + 64, left: 18 }}>
+      <FamilyMap ref={map} style={StyleSheet.absoluteFill} places={places}>
         {places.map((p) => (
           <MapMarker key={`p-${p.id}`} coord={{ lat: p.lat, lng: p.lng }} onPress={() => router.push({ pathname: '/place/[id]', params: { id: p.id } })}>
             <View style={[styles.placePin, { backgroundColor: c.primary }]}>

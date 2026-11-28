@@ -202,7 +202,6 @@ export default function PlaceEditor() {
             userMoved.current = true;
             moveTo(p, false);
           }}
-          attributionPosition={{ bottom: 62, left: 14 }}
         >
           {pin ? (
             <DraggablePin

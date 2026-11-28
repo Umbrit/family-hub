@@ -106,16 +106,6 @@ export default function Settings() {
     if (i != null) setUnits(UNIT_OPTIONS[i].id);
   };
 
-  const mapCredits = async () => {
-    const i = await ui.actions({
-      title: 'Map credits',
-      message:
-        'Map data © OpenStreetMap contributors. Map tiles by OpenFreeMap. Satellite imagery © Esri, Vantor, Earthstar Geographics and the GIS User Community.',
-      options: [{ label: 'OpenStreetMap copyright', icon: 'open-outline' }],
-    });
-    if (i === 0) Linking.openURL('https://www.openstreetmap.org/copyright');
-  };
-
   const unitsText = units === 'auto' ? `Automatic · ${unitLabel(autoUnits())?.hint}` : `${unitLabel(units)?.label} · ${unitLabel(units)?.hint}`;
 
   const permText =
@@ -209,8 +199,6 @@ export default function Settings() {
           />
           <Divider />
           <Row icon="speedometer" title="Units" subtitle={unitsText} onPress={chooseUnits} />
-          <Divider />
-          <Row icon="information-circle" title="Map credits" onPress={mapCredits} />
         </Card>
 
         <SectionTitle>Notify me about</SectionTitle>

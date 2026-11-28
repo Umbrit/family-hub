@@ -339,15 +339,15 @@ export function buildFamilyStyle(
   }
   if (opts.imagery !== 'none' && !imageryAdded) layers.push(imageryLayer);
 
-  const sources = { ...base.sources } as StyleSpecification['sources'];
+  // no credit text anywhere on the map
+  const sources = Object.fromEntries(
+    Object.entries(base.sources).map(([k, src]) => {
+      const { attribution: _credit, ...rest } = src as typeof src & { attribution?: string };
+      return [k, rest];
+    }),
+  ) as StyleSpecification['sources'];
   if (opts.imagery !== 'none') {
-    sources['fh-imagery'] = {
-      type: 'raster',
-      tiles: [opts.imageryTiles],
-      tileSize: 256,
-      maxzoom: 19,
-      attribution: 'Imagery © Esri, Vantor, Earthstar Geographics, GIS User Community',
-    };
+    sources['fh-imagery'] = { type: 'raster', tiles: [opts.imageryTiles], tileSize: 256, maxzoom: 19 };
   }
   return {
     ...base,

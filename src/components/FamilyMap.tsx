@@ -14,7 +14,6 @@ import {
 } from '@maplibre/maplibre-react-native';
 import { forwardRef, useImperativeHandle, useMemo, useRef, type ReactElement, type ReactNode } from 'react';
 import { StyleSheet, View, type NativeSyntheticEvent, type StyleProp, type ViewStyle } from 'react-native';
-import { MapCredit } from '@/components/MapCredit';
 import { overlayColors, useResolvedMapStyle, type MapStyleId } from '@/lib/mapStyles';
 import type { Place } from '@/lib/types';
 
@@ -40,13 +39,6 @@ type Props = {
   mapType?: MapStyleId;
   /** tap on the map (not on a marker) */
   onPress?: (p: LatLng) => void;
-  /** where the short-lived map credit line sits; keep it clear of overlays */
-  attributionPosition?: {
-    top?: number;
-    bottom?: number;
-    left?: number;
-    right?: number;
-  };
   children?: ReactNode;
 };
 
@@ -80,7 +72,6 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
     onRegionChanging,
     onRegionChanged,
     mapType,
-    attributionPosition,
     onPress,
     children,
   },
@@ -217,7 +208,6 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
         )}
         {children}
       </Map>
-      <MapCredit position={attributionPosition} imagery={styleId !== 'standard'} light={dark || styleId === 'satellite'} />
     </View>
   );
 });

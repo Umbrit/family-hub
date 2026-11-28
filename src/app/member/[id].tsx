@@ -134,7 +134,6 @@ export default function MemberDetail() {
           places={places}
           path={path}
           pathColor={m.avatar_color}
-          attributionPosition={{ top: 8, right: 8 }}
         >
           {loc && day === 0 ? (
             <MapMarker coord={{ lat: loc.lat, lng: loc.lng }}>
