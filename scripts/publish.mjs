@@ -35,9 +35,21 @@ const runtime = String(config.runtimeVersion);
 const versionCode = config.android?.versionCode ?? 1;
 const versionName = config.version;
 
+// --no-ota must not wipe the update that is already live: keep the last published one
+const noOta = process.argv.includes('--no-ota');
+const KEEP = join(ROOT, 'build', 'updates-keep');
+rmSync(KEEP, { recursive: true, force: true });
+if (noOta && existsSync(join(OUT, 'updates'))) cpSync(join(OUT, 'updates'), KEEP, { recursive: true });
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 cpSync(join(ROOT, 'site'), OUT, { recursive: true });
+if (noOta) {
+  if (existsSync(KEEP)) cpSync(KEEP, join(OUT, 'updates'), { recursive: true });
+  else {
+    console.error('Refusing --no-ota: no previously published update found in build/pages to keep (it would be removed from the site).');
+    process.exit(1);
+  }
+}
 writeFileSync(join(OUT, '.nojekyll'), '');
 // the APK is served straight from the website
 const apk = join(ROOT, 'family-hub.apk');
@@ -51,7 +63,7 @@ writeFileSync(
   JSON.stringify({ versionCode, versionName, runtimeVersion: runtime, url: `${SITE}/family-hub.apk`, notes }, null, 2),
 );
 
-if (!process.argv.includes('--no-ota')) {
+if (!noOta) {
   const dist = join(ROOT, 'build', 'ota');
   rmSync(dist, { recursive: true, force: true });
   sh(`npx expo export --platform android --output-dir ${dist} --clear`);
