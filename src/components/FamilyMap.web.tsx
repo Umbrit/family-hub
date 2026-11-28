@@ -56,7 +56,7 @@ export function circlePolygon(lat: number, lng: number, radius: number, steps = 
 const MapCtx = createContext<maplibregl.Map | null>(null);
 
 export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
-  { style, initial, places, path, pathColor = '#4F46E5', onRegionChanging, onRegionChanged, mapType, children },
+  { style, initial, places, path, pathColor = '#4F46E5', onRegionChanging, onRegionChanged, mapType, attributionPosition, children },
   ref,
 ) {
   const box = useRef<HTMLDivElement | null>(null);
@@ -82,7 +82,18 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
       const c = m.getCenter();
       return { lat: c.lat, lng: c.lng, zoom: m.getZoom(), userInteraction: !!e.originalEvent };
     };
-    m.addControl(new maplibregl.AttributionControl({ compact: true }), 'top-right');
+    // mirror the native (i) credits button: same corner, collapsed
+    const ap = attributionPosition ?? { bottom: 8, left: 8 };
+    const corner = `${ap.top != null ? 'top' : 'bottom'}-${ap.right != null ? 'right' : 'left'}` as 'top-left';
+    m.addControl(new maplibregl.AttributionControl({ compact: true }), corner);
+    const ctrl = box.current.querySelector<HTMLElement>(`.maplibregl-ctrl-${corner}`);
+    if (ctrl) {
+      if (ap.top != null) ctrl.style.top = `${ap.top}px`;
+      if (ap.bottom != null) ctrl.style.bottom = `${ap.bottom}px`;
+      if (ap.left != null) ctrl.style.left = `${ap.left}px`;
+      if (ap.right != null) ctrl.style.right = `${ap.right}px`;
+    }
+    m.once('load', () => box.current?.querySelectorAll('.maplibregl-compact-show').forEach((el) => el.classList.remove('maplibregl-compact-show')));
     m.on('move', (e) => cb.current.onRegionChanging?.(info(e)));
     m.on('moveend', (e) => cb.current.onRegionChanged?.(info(e)));
     setMap(m);
