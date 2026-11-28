@@ -17,6 +17,7 @@ import { supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
 import type { Member } from '@/lib/types';
 import { ui } from '@/lib/ui';
+import { useUnits } from '@/lib/units';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
 
@@ -156,7 +157,7 @@ export default function MapScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }} onLayout={(e) => setScreenH(e.nativeEvent.layout.height)}>
-      <FamilyMap ref={map} style={StyleSheet.absoluteFill} showUser places={places} attributionPosition={{ top: insets.top + 64, left: 18 }}>
+      <FamilyMap ref={map} style={StyleSheet.absoluteFill} places={places} attributionPosition={{ top: insets.top + 64, left: 18 }}>
         {places.map((p) => (
           <MapMarker key={`p-${p.id}`} coord={{ lat: p.lat, lng: p.lng }} onPress={() => router.push({ pathname: '/place/[id]', params: { id: p.id } })}>
             <View style={[styles.placePin, { backgroundColor: c.primary }]}>
@@ -268,6 +269,7 @@ function StackBtn({ icon, label, onPress }: { icon: IconName; label: string; onP
 
 function PersonRow({ m, isMe, me, now, places }: { m: Member; isMe: boolean; me?: Member; now: number; places: ReturnType<typeof useFamily>['places'] }) {
   const c = useColors();
+  useUnits(); // re-render when units change in Settings
   const st = memberStatus(m, places, now);
   const l = m.location;
   const stale = !l || now - new Date(l.updated_at).getTime() > STALE_MS || m.sharing_paused;

@@ -4,19 +4,21 @@ import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Avatar, Button, Empty, PillButton, ScreenHeader, type IconName } from '@/components/ui';
 import { distance } from '@/lib/format';
 import { useColors } from '@/lib/theme';
+import { useUnits } from '@/lib/units';
 import { useFamily } from '@/state/family';
 
 const newPlace = () => router.push({ pathname: '/place/[id]', params: { id: 'new' } });
 
 export default function Places() {
   const c = useColors();
+  useUnits(); // re-render when units change in Settings
   const { places, members } = useFamily();
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <ScreenHeader
         title="Places"
-        subtitle={places.length ? `${places.length} ${places.length === 1 ? 'place' : 'places'} · unlimited & free` : 'Unlimited & free'}
+        subtitle={places.length ? `${places.length} ${places.length === 1 ? 'place' : 'places'}` : undefined}
         right={places.length ? <PillButton icon="add" label="Add" tone="solid" onPress={newPlace} /> : undefined}
       />
       <FlatList

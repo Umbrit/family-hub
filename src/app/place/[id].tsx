@@ -6,11 +6,12 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollVie
 import { DraggablePin, FamilyMap, type FamilyMapRef, type LatLng } from '@/components/FamilyMap';
 import { Slider } from '@/components/Slider';
 import { Avatar, Button, Card, Chip, Divider, Field, SectionTitle, type IconName } from '@/components/ui';
-import { distance } from '@/lib/format';
+import { distance, haversine } from '@/lib/format';
 import { errorMessage, supabase } from '@/lib/supabase';
 import { PLACE_ICONS, useColors } from '@/lib/theme';
 import type { AlertPref } from '@/lib/types';
 import { ui } from '@/lib/ui';
+import { useUnits } from '@/lib/units';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
 
@@ -29,12 +30,21 @@ async function currentPosition(): Promise<LatLng | null> {
 
 export default function PlaceEditor() {
   const c = useColors();
+  useUnits(); // re-render when units change in Settings
   const { id } = useLocalSearchParams<{ id: string }>();
   const isNew = id === 'new';
   const { session } = useAuth();
   const { circle, places, members } = useFamily();
   const existing = places.find((p) => p.id === id);
   const map = useRef<FamilyMapRef>(null);
+  // open the map where the place is, or where you last were, never on a default view
+  const [start] = useState(() => {
+    if (existing) return { lat: existing.lat, lng: existing.lng, zoom: 16 };
+    const last = members.find((m) => m.id === session?.user.id)?.location;
+    return last ? { lat: last.lat, lng: last.lng, zoom: 15.5 } : undefined;
+  });
+  /** the user has placed the pin themselves: don't move it from under them */
+  const userMoved = useRef(false);
 
   const [name, setName] = useState(existing?.name ?? '');
   const [icon, setIcon] = useState<string>(existing?.icon ?? 'home');
@@ -79,22 +89,34 @@ export default function PlaceEditor() {
     [lookupAddress, fitZone, radius],
   );
 
-  const locateMe = useCallback(async () => {
-    setLocating(true);
-    let p = await currentPosition();
-    if (!p) {
-      const me = members.find((m) => m.id === session?.user.id)?.location;
-      if (me) p = { lat: me.lat, lng: me.lng };
-    }
-    setLocating(false);
-    if (p) moveTo(p, true);
-    else ui.error('Couldn’t find your location', 'Search for an address or tap the map to drop the pin.');
-  }, [members, session?.user.id, moveTo]);
+  const locateMe = useCallback(
+    async (auto = false) => {
+      setLocating(true);
+      if (!auto) userMoved.current = false;
+      // a recent fix first so the pin lands straight away, then refine with a fresh one
+      const quick = await Location.getLastKnownPositionAsync({ maxAge: 5 * 60_000 }).catch(() => null);
+      let shown: LatLng | null = null;
+      if (quick && !userMoved.current) {
+        shown = { lat: quick.coords.latitude, lng: quick.coords.longitude };
+        moveTo(shown, true);
+      }
+      let p = await currentPosition();
+      if (!p && !shown) {
+        const me = members.find((m) => m.id === session?.user.id)?.location;
+        if (me) p = { lat: me.lat, lng: me.lng };
+      }
+      setLocating(false);
+      if (userMoved.current) return;
+      if (p && (!shown || haversine(shown.lat, shown.lng, p.lat, p.lng) > 20)) moveTo(p, true);
+      else if (!p && !shown) ui.error('Couldn’t find your location', 'Search for an address or tap the map to drop the pin.');
+    },
+    [members, session?.user.id, moveTo],
+  );
 
   // new places start where you are right now
   useEffect(() => {
-    if (isNew) locateMe();
-    else if (existing) setTimeout(() => fitZone({ lat: existing.lat, lng: existing.lng }, existing.radius), 400);
+    if (isNew) locateMe(true);
+    else if (existing) fitZone({ lat: existing.lat, lng: existing.lng }, existing.radius);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isNew]);
 
@@ -115,6 +137,7 @@ export default function PlaceEditor() {
     try {
       const [hit] = await Location.geocodeAsync(q);
       if (!hit) return ui.error('Address not found', 'Try a fuller address, or tap the map to drop the pin.');
+      userMoved.current = true;
       moveTo({ lat: hit.latitude, lng: hit.longitude }, true);
       setSearch('');
     } catch (e) {
@@ -173,14 +196,24 @@ export default function PlaceEditor() {
         <FamilyMap
           ref={map}
           style={StyleSheet.absoluteFill}
-          showUser
-          initial={existing ? { lat: existing.lat, lng: existing.lng, zoom: 16 } : undefined}
+          initial={start}
           places={pin ? [{ id: 'editing', lat: pin.lat, lng: pin.lng, radius }] : []}
-          onPress={(p) => moveTo(p, false)}
-          attributionPosition={{ bottom: 8, left: 8 }}
+          onPress={(p) => {
+            userMoved.current = true;
+            moveTo(p, false);
+          }}
+          attributionPosition={{ bottom: 62, left: 14 }}
         >
           {pin ? (
-            <DraggablePin key={icon} coord={pin} onDrag={setPin} onDragEnd={(p) => moveTo(p, false)}>
+            <DraggablePin
+              key={icon}
+              coord={pin}
+              onDrag={(p) => {
+                userMoved.current = true;
+                setPin(p);
+              }}
+              onDragEnd={(p) => moveTo(p, false)}
+            >
               <View style={styles.pinWrap}>
                 <View style={[styles.pinHead, { backgroundColor: c.primary }]}>
                   <Ionicons name={icon as IconName} size={20} color="#fff" />
@@ -213,7 +246,7 @@ export default function PlaceEditor() {
             </Text>
           </View>
           <Pressable
-            onPress={locateMe}
+            onPress={() => locateMe()}
             accessibilityLabel="Use my location"
             style={({ pressed }) => [styles.myLoc, { backgroundColor: c.card, opacity: pressed ? 0.7 : 1 }]}
           >

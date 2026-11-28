@@ -55,7 +55,6 @@ export function MapTypeSheet({ visible, onClose }: { visible: boolean; onClose: 
           {night ? 'Night map is on' : 'Day map is on'}. It switches by itself at sunset and sunrise, or when your phone is in dark mode.
         </Text>
       </View>
-      <Text style={[styles.credit, { color: c.textMuted }]}>Maps © OpenStreetMap contributors · OpenFreeMap · Imagery © Esri</Text>
     </Sheet>
   );
 }
@@ -69,5 +68,4 @@ const styles = StyleSheet.create({
   label: { fontSize: 15, fontWeight: '800', marginTop: 8 },
   hint: { fontSize: 12.5, marginTop: 1, lineHeight: 16 },
   note: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 14, marginTop: 18 },
-  credit: { fontSize: 11, textAlign: 'center', marginTop: 12 },
 });

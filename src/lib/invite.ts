@@ -1,9 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useState } from 'react';
 import { errorMessage, supabase } from './supabase';
+import { SITE_URL } from './site';
 import type { Circle } from './types';
 
-export const SITE_URL = 'https://umbrit.github.io/family-hub';
+export { SITE_URL };
 const PENDING_KEY = 'fh.pendingJoinCode';
 
 export const joinLink = (code: string) => `${SITE_URL}/join/?c=${code}`;

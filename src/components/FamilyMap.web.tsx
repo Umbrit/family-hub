@@ -18,6 +18,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
+import { MapCredit } from '@/components/MapCredit';
 import { overlayColors, useResolvedMapStyle, type MapStyleId } from '@/lib/mapStyles';
 import type { Place } from '@/lib/types';
 
@@ -31,7 +32,6 @@ export type RegionInfo = LatLng & { zoom: number; userInteraction: boolean };
 type Props = {
   style?: StyleProp<ViewStyle>;
   initial?: LatLng & { zoom?: number };
-  showUser?: boolean;
   places?: Pick<Place, 'id' | 'lat' | 'lng' | 'radius'>[];
   path?: LatLng[];
   pathColor?: string;
@@ -74,8 +74,8 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
     const m = new maplibregl.Map({
       container: box.current,
       style: mapStyle as maplibregl.StyleSpecification | string,
-      center: initial ? [initial.lng, initial.lat] : [-98.35, 39.5],
-      zoom: initial?.zoom ?? (initial ? 14 : 3),
+      center: initial ? [initial.lng, initial.lat] : [10, 30],
+      zoom: initial?.zoom ?? (initial ? 14 : 1.4),
       attributionControl: false,
       pitchWithRotate: false,
     });
@@ -83,18 +83,6 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
       const c = m.getCenter();
       return { lat: c.lat, lng: c.lng, zoom: m.getZoom(), userInteraction: !!e.originalEvent };
     };
-    // mirror the native (i) credits button: same corner, collapsed
-    const ap = attributionPosition ?? { bottom: 8, left: 8 };
-    const corner = `${ap.top != null ? 'top' : 'bottom'}-${ap.right != null ? 'right' : 'left'}` as 'top-left';
-    m.addControl(new maplibregl.AttributionControl({ compact: true }), corner);
-    const ctrl = box.current.querySelector<HTMLElement>(`.maplibregl-ctrl-${corner}`);
-    if (ctrl) {
-      if (ap.top != null) ctrl.style.top = `${ap.top}px`;
-      if (ap.bottom != null) ctrl.style.bottom = `${ap.bottom}px`;
-      if (ap.left != null) ctrl.style.left = `${ap.left}px`;
-      if (ap.right != null) ctrl.style.right = `${ap.right}px`;
-    }
-    m.once('load', () => box.current?.querySelectorAll('.maplibregl-compact-show').forEach((el) => el.classList.remove('maplibregl-compact-show')));
     m.on('click', (e) => cb.current.onPress?.({ lat: e.lngLat.lat, lng: e.lngLat.lng }));
     m.on('move', (e) => cb.current.onRegionChanging?.(info(e)));
     m.on('moveend', (e) => cb.current.onRegionChanged?.(info(e)));
@@ -193,6 +181,7 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
     <View style={[{ overflow: 'hidden' }, style ?? { flex: 1 }]}>
       <div ref={box} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} />
       <MapCtx.Provider value={map}>{children}</MapCtx.Provider>
+      <MapCredit position={attributionPosition} imagery={styleId !== 'standard'} light={dark || styleId === 'satellite'} />
     </View>
   );
 });

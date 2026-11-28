@@ -39,7 +39,7 @@ export default function SignUp() {
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={{ padding: 24 }} keyboardShouldPersistTaps="handled">
         <Text style={{ fontSize: 30, fontWeight: '800', color: c.text, marginBottom: 6 }}>Create account</Text>
-        <Text style={{ fontSize: 16, color: c.textMuted, marginBottom: 28 }}>Free forever. No credit card, no limits.</Text>
+        <Text style={{ fontSize: 16, color: c.textMuted, marginBottom: 28 }}>Takes less than a minute.</Text>
         <Field label="Your name" value={name} onChangeText={setName} placeholder="e.g. Mom, Sam, Grandpa Joe" autoComplete="name" textContentType="name" maxLength={40} />
         <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" textContentType="emailAddress" />
         <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry placeholder="At least 8 characters" autoComplete="new-password" textContentType="newPassword" onSubmitEditing={submit} />

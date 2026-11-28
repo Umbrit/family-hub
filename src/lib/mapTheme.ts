@@ -1,20 +1,23 @@
 /**
- * Family Hub map look: a clean, familiar palette on top of OpenFreeMap's
- * OpenStreetMap vector tiles, in a day and a night version, plus optional
- * satellite imagery that either fades in when you zoom to street level
- * ("auto") or is always on ("satellite"). Pure functions, no React.
+ * Family Hub map look, modelled on the Google-style map Life360 uses: pale
+ * grey land, mint parks, cyan water, white streets, blue-grey main roads,
+ * grey UPPERCASE area names and coloured place pins (shops blue, food orange,
+ * parks green, museums purple...). Built on OpenFreeMap's OpenStreetMap vector
+ * tiles, in a day and a night version, plus optional satellite imagery that
+ * fades in at street level ("auto") or is always on ("satellite").
+ * Pure functions, no React.
  */
-import type { LayerSpecification, StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
+import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
+import POIS from './map-pois.json';
 
 type Palette = {
   bg: string;
-  residential: string;
   park: string;
   grass: string;
   wood: string;
   sand: string;
   ice: string;
-  pitch: string;
+  commercial: string;
   cemetery: string;
   hospital: string;
   school: string;
@@ -35,80 +38,82 @@ type Palette = {
   rail: string;
   boundary: string;
   placeText: string;
+  districtText: string;
   roadText: string;
   waterText: string;
-  poiText: string;
   halo: string;
+  night: boolean;
 };
 
+// colours sampled from the Life360 / Google map
 const DAY: Palette = {
-  bg: '#f3f3f0',
-  residential: '#eeeeea',
-  park: '#c8ebc0',
-  grass: '#cdeec4',
-  wood: '#bfe3b2',
-  sand: '#f5eed6',
-  ice: '#eef3f5',
-  pitch: '#c2e6b6',
-  cemetery: '#d6e8cf',
-  hospital: '#fbe4e4',
-  school: '#f3efe3',
-  water: '#9dd2f3',
-  aeroway: '#e8e8e6',
+  bg: '#f6f4f4',
+  park: '#c3f1d5',
+  grass: '#d3f8e2',
+  wood: '#c3f1d5',
+  sand: '#faf1d7',
+  ice: '#f4f8fb',
+  commercial: '#f8f0de',
+  cemetery: '#d0eedb',
+  hospital: '#fde7e7',
+  school: '#f3eee4',
+  water: '#90daee',
+  aeroway: '#e8ebef',
   runway: '#ffffff',
-  building: '#e6e5e1',
-  buildingLine: '#d9d8d3',
-  motorway: '#fcd56b',
-  motorwayCase: '#e6b444',
-  major: '#fff3b8',
-  majorCase: '#e8d28e',
+  building: '#e9e8ec',
+  buildingLine: '#dcdbe0',
+  motorway: '#c7d3df',
+  motorwayCase: '#b3c2d1',
+  major: '#d8e0e7',
+  majorCase: '#c7d1db',
   secondary: '#ffffff',
-  secondaryCase: '#d6d6d1',
+  secondaryCase: '#d5dce3',
   minor: '#ffffff',
-  minorCase: '#dcdcd7',
-  path: '#ffffff',
-  rail: '#c9c9c4',
-  boundary: '#b9b9b4',
-  placeText: '#2f3437',
-  roadText: '#5d6166',
-  waterText: '#2f6fa8',
-  poiText: '#6a6d70',
+  minorCase: '#e1e5e9',
+  path: '#cfd6dd',
+  rail: '#c4cad1',
+  boundary: '#b6b9be',
+  placeText: '#2f3034',
+  districtText: '#53575b',
+  roadText: '#46494d',
+  waterText: '#178ea0',
   halo: '#ffffff',
+  night: false,
 };
 
 const NIGHT: Palette = {
-  bg: '#1d2330',
-  residential: '#212836',
-  park: '#1d3a2c',
-  grass: '#1f3a2d',
-  wood: '#1b3428',
-  sand: '#2b2a24',
-  ice: '#263040',
-  pitch: '#1e3a2b',
-  cemetery: '#20342a',
-  hospital: '#3a2830',
-  school: '#2a2c33',
-  water: '#16314d',
-  aeroway: '#262d3b',
-  runway: '#343c4c',
-  building: '#283041',
-  buildingLine: '#30394b',
-  motorway: '#7d6b49',
-  motorwayCase: '#5c4f37',
-  major: '#4b5469',
-  majorCase: '#353d4f',
-  secondary: '#3a4256',
-  secondaryCase: '#2b3242',
-  minor: '#323a4c',
-  minorCase: '#272e3c',
-  path: '#3a4256',
-  rail: '#3d4557',
-  boundary: '#56607a',
-  placeText: '#d6dae2',
-  roadText: '#a3aab7',
-  waterText: '#7aa6d6',
-  poiText: '#a7aebb',
-  halo: '#1d2330',
+  bg: '#1d2127',
+  park: '#1b3a2e',
+  grass: '#1c3229',
+  wood: '#1b3a2e',
+  sand: '#2c2a23',
+  ice: '#262b33',
+  commercial: '#2a2822',
+  cemetery: '#1d3329',
+  hospital: '#3a2629',
+  school: '#26262a',
+  water: '#123d4c',
+  aeroway: '#272b31',
+  runway: '#3a4049',
+  building: '#2a2f36',
+  buildingLine: '#333941',
+  motorway: '#58687a',
+  motorwayCase: '#3f4b58',
+  major: '#4a5563',
+  majorCase: '#353d47',
+  secondary: '#3b424b',
+  secondaryCase: '#2b3037',
+  minor: '#343a42',
+  minorCase: '#272c32',
+  path: '#3b424b',
+  rail: '#3d444d',
+  boundary: '#59606a',
+  placeText: '#e3e6ea',
+  districtText: '#9aa1a9',
+  roadText: '#b3b9c0',
+  waterText: '#69bfd0',
+  halo: '#1d2127',
+  night: true,
 };
 
 export type Imagery = 'none' | 'auto' | 'always';
@@ -116,71 +121,164 @@ export type Imagery = 'none' | 'auto' | 'always';
 /** Zoom where satellite fades in for "auto" (≈ street level). */
 export const SATELLITE_ZOOM = 16.6;
 
+type Cat = keyof typeof POIS.categories;
+const CLASSES = POIS.classes as unknown as Record<string, [Cat, string]>;
+const FALLBACK = POIS.fallback as unknown as [Cat, string];
+const pinName = ([cat, glyph]: [Cat, string]) => `fh-${cat}-${glyph}`;
+
+/** the POI's kind: a few shop types live in `subclass`, everything else in `class` */
+const poiKind: ExpressionSpecification = ['match', ['get', 'subclass'], POIS.subclassKeys, ['get', 'subclass'], ['get', 'class']];
+
+function poiIcon(): ExpressionSpecification {
+  const pairs = Object.entries(CLASSES).flatMap(([k, v]) => [k, pinName(v)]);
+  return ['match', poiKind, ...pairs, pinName(FALLBACK)] as unknown as ExpressionSpecification;
+}
+
+function poiTextColor(night: boolean): ExpressionSpecification {
+  const byCat = new Map<Cat, string[]>();
+  for (const [k, [cat]] of Object.entries(CLASSES)) byCat.set(cat, [...(byCat.get(cat) ?? []), k]);
+  const color = (cat: Cat) => (night ? POIS.categories[cat].night : POIS.categories[cat].day);
+  const arms = [...byCat.entries()].flatMap(([cat, kinds]) => [kinds, color(cat)]);
+  return ['match', poiKind, ...arms, color(FALLBACK[0])] as unknown as ExpressionSpecification;
+}
+
 const fill = (color: string, extra: Record<string, unknown> = {}) => ({ 'fill-color': color, 'fill-opacity': 1, ...extra });
 
-function roadColor(id: string, p: Palette): { line: string } | null {
+function roadColor(id: string, p: Palette): string | null {
   const casing = id.endsWith('_casing');
-  const pick = (fillC: string, caseC: string) => ({ line: casing ? caseC : fillC });
+  const pick = (fillC: string, caseC: string) => (casing ? caseC : fillC);
   if (/motorway/.test(id)) return pick(p.motorway, p.motorwayCase);
   if (/trunk_primary/.test(id)) return pick(p.major, p.majorCase);
   if (/secondary_tertiary|_link/.test(id)) return pick(p.secondary, p.secondaryCase);
   if (/service_track|minor|street/.test(id)) return pick(p.minor, p.minorCase);
-  if (/path_pedestrian/.test(id)) return pick(p.path, p.minorCase);
+  if (/path_pedestrian/.test(id)) return casing ? p.bg : p.path;
   return null;
 }
 
-function restyle(l: LayerSpecification, p: Palette, labelsOnImagery: 'never' | 'zoom' | 'always'): LayerSpecification | null {
+type Labels = 'never' | 'zoom' | 'always';
+
+function restyle(l: LayerSpecification, p: Palette, labelsOnImagery: Labels): LayerSpecification | null {
   const id = l.id;
   const paint = { ...((l as { paint?: Record<string, unknown> }).paint ?? {}) };
-  const set = (patch: Record<string, unknown>) => ({ ...l, paint: { ...paint, ...patch } }) as LayerSpecification;
+  const layout = { ...((l as { layout?: Record<string, unknown> }).layout ?? {}) };
+  const set = (patch: Record<string, unknown>, layoutPatch?: Record<string, unknown>) =>
+    ({ ...l, paint: { ...paint, ...patch }, ...(layoutPatch ? { layout: { ...layout, ...layoutPatch } } : {}) }) as LayerSpecification;
 
   if (l.type === 'background') return set({ 'background-color': p.bg });
-  if (id === 'natural_earth' || id === 'park_outline' || id === 'road_area_pattern') return null;
+  // Google-style maps don't shade housing estates, outline parks or draw 3D blocks
+  if (['natural_earth', 'park_outline', 'road_area_pattern', 'landuse_residential', 'building-3d'].includes(id)) return null;
 
   if (l.type === 'fill') {
     if (id === 'park') return set(fill(p.park, { 'fill-outline-color': p.park }));
-    if (id === 'landuse_residential') return set(fill(p.residential));
     if (id === 'landcover_wood') return set(fill(p.wood));
     if (id === 'landcover_grass') return set(fill(p.grass));
     if (id === 'landcover_ice') return set(fill(p.ice));
-    if (id === 'landcover_wetland') return set(fill(p.grass, { 'fill-opacity': 0.6 }));
+    if (id === 'landcover_wetland') return set(fill(p.grass, { 'fill-opacity': 0.8 }));
     if (id === 'landcover_sand') return set(fill(p.sand));
-    if (id === 'landuse_pitch' || id === 'landuse_track') return set(fill(p.pitch));
+    if (id === 'landuse_pitch' || id === 'landuse_track') return set(fill(p.park));
     if (id === 'landuse_cemetery') return set(fill(p.cemetery));
     if (id === 'landuse_hospital') return set(fill(p.hospital));
     if (id === 'landuse_school') return set(fill(p.school));
     if (id === 'water') return set(fill(p.water));
     if (id === 'aeroway_fill') return set(fill(p.aeroway));
-    if (id === 'building') return set(fill(p.building, { 'fill-outline-color': p.buildingLine }));
+    // buildings appear as you zoom into streets, like Google
+    if (id === 'building') {
+      // (the base style swaps to 3D blocks after z14; we keep flat ones all the way in)
+      const flat = set({
+        'fill-color': p.building,
+        'fill-outline-color': p.buildingLine,
+        'fill-opacity': ['interpolate', ['linear'], ['zoom'], 14.6, 0, 16, 1],
+      });
+      delete flat.maxzoom;
+      return flat;
+    }
     return l;
   }
-  if (l.type === 'fill-extrusion') return set({ 'fill-extrusion-color': p.building, 'fill-extrusion-opacity': 0.7 });
 
   if (l.type === 'line') {
     if (id.startsWith('waterway')) return set({ 'line-color': p.water });
     if (id.startsWith('aeroway')) return set({ 'line-color': p.runway });
-    if (id.startsWith('boundary')) return set({ 'line-color': p.boundary });
+    if (id.startsWith('boundary')) return set({ 'line-color': p.boundary, 'line-opacity': 0.7 });
     if (/rail/.test(id)) return set({ 'line-color': p.rail });
     const road = roadColor(id, p);
-    if (road) return set({ 'line-color': road.line, 'line-opacity': id.startsWith('tunnel') ? 0.6 : 1 });
+    if (road) return set({ 'line-color': road, 'line-opacity': id.startsWith('tunnel') ? 0.55 : 1 });
     return l;
   }
 
-  if (l.type === 'symbol') {
-    let text = p.poiText;
-    if (/^label_/.test(id)) text = p.placeText;
-    else if (/^highway-name/.test(id)) text = p.roadText;
-    else if (/water|waterway/.test(id)) text = p.waterText;
-    if (!('text-color' in paint) && /shield|one_way/.test(id)) return l;
-    // over satellite photos labels switch to white with a dark outline
-    const onImagery = (dayColor: string, satColor: string) =>
-      labelsOnImagery === 'always' ? satColor : labelsOnImagery === 'zoom' ? ['step', ['zoom'], dayColor, SATELLITE_ZOOM - 0.4, satColor] : dayColor;
-    return set({
-      'text-color': onImagery(text, '#ffffff'),
+  if (l.type !== 'symbol') return l;
+
+  // over satellite photos labels switch to white with a dark outline
+  const onImagery = (dayColor: unknown, satColor: string) =>
+    labelsOnImagery === 'always' ? satColor : labelsOnImagery === 'zoom' ? ['step', ['zoom'], dayColor, SATELLITE_ZOOM - 0.4, satColor] : dayColor;
+  const text = (color: unknown, layoutPatch?: Record<string, unknown>, halo = 1.5) =>
+    set(
+      {
+        'text-color': onImagery(color, '#ffffff'),
+        'text-halo-color': onImagery(p.halo, 'rgba(0,0,0,0.82)'),
+        'text-halo-width': halo,
+        'text-halo-blur': 0,
+      },
+      layoutPatch,
+    );
+  const regular = ['Noto Sans Regular'];
+  const bold = ['Noto Sans Bold'];
+
+  // coloured place pins with the name beside them
+  if (/^poi_/.test(id) || id === 'fh-poi-bus' || id === 'airport') {
+    const minzoom = id === 'poi_r1' ? 14.2 : id === 'poi_r7' ? 15.4 : id === 'poi_r20' ? 16.6 : l.minzoom;
+    const rest = { ...layout };
+    delete rest['text-anchor'];
+    delete rest['text-offset'];
+    const pin = {
+      ...paint,
+      'text-color': onImagery(poiTextColor(p.night), '#ffffff'),
       'text-halo-color': onImagery(p.halo, 'rgba(0,0,0,0.82)'),
-      'text-halo-width': 1.3,
-    });
+      'text-halo-width': 1.5,
+      'text-halo-blur': 0,
+    };
+    // stations and bus stops have their own layers (otherwise they'd show twice / too early)
+    const own = ['!', ['match', ['get', 'class'], ['bus', 'rail', 'railway', 'airport'], true, false]];
+    const filter = /^poi_r/.test(id) && 'filter' in l && l.filter ? { filter: ['all', l.filter, own] } : {};
+    return {
+      ...l,
+      ...filter,
+      ...(minzoom != null ? { minzoom } : {}),
+      layout: {
+        ...rest,
+        'icon-image': id === 'airport' ? pinName(['transit', 'airplane']) : poiIcon(),
+        'icon-size': 1,
+        'icon-padding': 1,
+        'text-font': regular,
+        'text-size': 12,
+        'text-max-width': 8,
+        'text-variable-anchor': ['left', 'right'],
+        'text-radial-offset': 1.05,
+        'text-justify': 'auto',
+        'text-optional': true,
+        'symbol-sort-key': ['to-number', ['get', 'rank'], 99],
+      },
+      paint: pin,
+    } as LayerSpecification;
   }
+
+  if (id === 'label_other')
+    // suburbs, districts and neighbourhoods: small grey capitals
+    return text(p.districtText, {
+      'text-font': bold,
+      'text-transform': 'uppercase',
+      'text-letter-spacing': 0.12,
+      'text-size': ['interpolate', ['linear'], ['zoom'], 10, 9.5, 13, 10.5, 16, 12],
+    });
+  if (id === 'label_village') return text(p.placeText, { 'text-font': regular, 'text-size': ['interpolate', ['linear'], ['zoom'], 9, 11, 12, 13, 15, 15] });
+  if (id === 'label_town')
+    return text(p.placeText, { 'text-font': bold, 'text-size': ['interpolate', ['linear'], ['zoom'], 6, 11, 10, 14, 13, 17, 16, 19] });
+  if (id === 'label_city' || id === 'label_city_capital')
+    return text(p.placeText, { 'text-font': bold, 'text-size': ['interpolate', ['linear'], ['zoom'], 4, 11, 8, 14, 11, 18, 14, 21] });
+  if (/^label_/.test(id)) return text(p.placeText);
+  if (/^highway-name/.test(id)) return text(p.roadText, { 'text-font': regular });
+  if (/water/.test(id)) return text(p.waterText, { 'text-font': regular, 'text-letter-spacing': 0.06 });
+  if (/shield/.test(id)) return set({ 'text-color': p.night ? '#d7dbe0' : '#3c4043' });
+  if ('text-color' in paint) return text(p.roadText);
   return l;
 }
 
@@ -188,10 +286,14 @@ function restyle(l: LayerSpecification, p: Palette, labelsOnImagery: 'never' | '
  * Build the Family Hub style from OpenFreeMap's "liberty" style JSON.
  * imagery: 'none' = plain map, 'auto' = satellite fades in at street level,
  * 'always' = satellite with labels at every zoom.
+ * sprite: base URL of the icon sheet with Family Hub's place pins (site/map/sprite).
  */
-export function buildFamilyStyle(base: StyleSpecification, opts: { dark: boolean; imagery: Imagery; imageryTiles: string }): StyleSpecification {
+export function buildFamilyStyle(
+  base: StyleSpecification,
+  opts: { dark: boolean; imagery: Imagery; imageryTiles: string; sprite?: string },
+): StyleSpecification {
   const p = opts.dark ? NIGHT : DAY;
-  const labels = opts.imagery === 'always' ? 'always' : opts.imagery === 'auto' ? 'zoom' : 'never';
+  const labels: Labels = opts.imagery === 'always' ? 'always' : opts.imagery === 'auto' ? 'zoom' : 'never';
   const layers: LayerSpecification[] = [];
   let imageryAdded = false;
   const imageryLayer: LayerSpecification = {
@@ -204,6 +306,7 @@ export function buildFamilyStyle(base: StyleSpecification, opts: { dark: boolean
         ? { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], SATELLITE_ZOOM - 1, 0, SATELLITE_ZOOM, 1], 'raster-fade-duration': 200 }
         : { 'raster-fade-duration': 200 },
   } as LayerSpecification;
+  const vector = Object.keys(base.sources).find((k) => base.sources[k].type === 'vector') ?? 'openmaptiles';
 
   for (const l of base.layers) {
     // satellite goes over all map shapes but under every label
@@ -211,8 +314,28 @@ export function buildFamilyStyle(base: StyleSpecification, opts: { dark: boolean
       layers.push(imageryLayer);
       imageryAdded = true;
     }
+    if (l.id === 'poi_transit') {
+      // stations always; bus stops only once you're right in at street level
+      const stations = { ...l, filter: ['match', ['get', 'class'], ['airport', 'rail', 'railway'], true, false] } as LayerSpecification;
+      const stops = { ...l, id: 'fh-poi-bus', minzoom: 16.8, filter: ['==', ['get', 'class'], 'bus'] } as LayerSpecification;
+      for (const x of [stations, stops]) {
+        const r = restyle(x, p, labels);
+        if (r) layers.push(r);
+      }
+      continue;
+    }
     const r = restyle(l, p, labels);
     if (r) layers.push(r);
+    // shopping areas get Google's soft beige
+    if (l.id === 'landuse_residential')
+      layers.push({
+        id: 'fh-commercial',
+        type: 'fill',
+        source: vector,
+        'source-layer': 'landuse',
+        filter: ['match', ['get', 'class'], ['commercial', 'retail'], true, false],
+        paint: { 'fill-color': p.commercial, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 11, 0, 12.5, 1] },
+      } as LayerSpecification);
   }
   if (opts.imagery !== 'none' && !imageryAdded) layers.push(imageryLayer);
 
@@ -226,7 +349,13 @@ export function buildFamilyStyle(base: StyleSpecification, opts: { dark: boolean
       attribution: 'Imagery © Esri, Vantor, Earthstar Geographics, GIS User Community',
     };
   }
-  return { ...base, name: `Family Hub ${opts.dark ? 'night' : 'day'}${opts.imagery !== 'none' ? ` + imagery (${opts.imagery})` : ''}`, sources, layers };
+  return {
+    ...base,
+    ...(opts.sprite ? { sprite: opts.sprite } : {}),
+    name: `Family Hub ${opts.dark ? 'night' : 'day'}${opts.imagery !== 'none' ? ` + imagery (${opts.imagery})` : ''}`,
+    sources,
+    layers,
+  };
 }
 
 // ---------- sun position (is it dark outside?) ----------

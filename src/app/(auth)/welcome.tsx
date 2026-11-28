@@ -6,7 +6,7 @@ import { Button, type IconName } from '@/components/ui';
 
 const FEATURES: { icon: IconName; text: string }[] = [
   { icon: 'map', text: 'Live family map, updated in the background' },
-  { icon: 'notifications', text: 'Unlimited place alerts — always free' },
+  { icon: 'notifications', text: 'Alerts when people arrive and leave places' },
   { icon: 'car', text: 'Knows who drove together, so no duplicate alerts' },
   { icon: 'alert-circle', text: 'SOS, check-ins, family chat & shared lists' },
 ];
@@ -18,7 +18,7 @@ export default function Welcome() {
         <View style={styles.hero}>
           <Image source={require('../../../assets/icon.png')} style={styles.logo} />
           <Text style={styles.title}>Family Hub</Text>
-          <Text style={styles.tagline}>Stay close to the people who matter.{'\n'}Completely free. No ads.</Text>
+          <Text style={styles.tagline}>Stay close to the people who matter.</Text>
         </View>
         <View style={styles.features}>
           {FEATURES.map((f) => (

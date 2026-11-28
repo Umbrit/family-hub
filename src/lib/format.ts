@@ -1,3 +1,5 @@
+import { currentUnits } from './units';
+
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
@@ -31,27 +33,24 @@ export function dayLabel(iso: string): string {
   return d.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
 }
 
-// Imperial for US/UK/Liberia/Myanmar locales, metric elsewhere.
-const imperial = (() => {
-  try {
-    const loc = Intl.DateTimeFormat().resolvedOptions().locale ?? '';
-    return /-(US|GB|LR|MM)\b/i.test(loc);
-  } catch {
-    return false;
-  }
-})();
+const MILE = 1609.34;
+const miles = (m: number) => {
+  const mi = m / MILE;
+  return `${mi.toFixed(mi < 10 ? 1 : 0)} mi`;
+};
+const metres = (m: number) => `${m < 100 ? Math.round(m) : Math.round(m / 10) * 10} m`;
 
+/** distance in the units chosen in Settings (UK: metres when close, miles further) */
 export function distance(m: number): string {
-  if (imperial) {
-    const mi = m / 1609.34;
-    return mi < 0.1 ? `${Math.round(m * 3.281)} ft` : `${mi.toFixed(mi < 10 ? 1 : 0)} mi`;
-  }
-  return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`;
+  const u = currentUnits();
+  if (u === 'us') return m < MILE / 10 ? `${Math.round(m * 3.281)} ft` : miles(m);
+  if (u === 'uk') return m < 1000 ? metres(m) : miles(m);
+  return m < 1000 ? metres(m) : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`;
 }
 
 export function speed(ms: number | null | undefined): string {
   const v = Math.max(0, ms ?? 0);
-  return imperial ? `${Math.round(v * 2.237)} mph` : `${Math.round(v * 3.6)} km/h`;
+  return currentUnits() === 'metric' ? `${Math.round(v * 3.6)} km/h` : `${Math.round(v * 2.237)} mph`;
 }
 
 export function duration(fromIso: string, toIso: string | null): string {

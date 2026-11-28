@@ -6,8 +6,10 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CircleBadge } from '@/components/CircleMenu';
+import { FeedbackSheet } from '@/components/FeedbackSheet';
 import { MapTypeSheet } from '@/components/MapTypeSheet';
-import { Avatar, Card, Divider, Row, ScreenHeader, SectionTitle, ToggleRow } from '@/components/ui';
+import { Avatar, Card, Divider, Row, ScreenHeader, SectionTitle, ToggleRow, type IconName } from '@/components/ui';
+import type { FeedbackKind } from '@/lib/feedback';
 import {
   getAndReportNow,
   getPermissionState,
@@ -21,11 +23,14 @@ import { MAP_STYLES, useMapStyleId } from '@/lib/mapStyles';
 import { clearServerConfig, errorMessage, isBaked, makeSetupCode, serverConfig, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
 import { ui } from '@/lib/ui';
+import { autoUnits, setUnits, UNIT_OPTIONS, useUnitChoice } from '@/lib/units';
 import { checkForNewApk } from '@/lib/updates';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
 
 const PRIVACY_URL = process.env.EXPO_PUBLIC_PRIVACY_URL;
+
+const unitLabel = (id: string) => UNIT_OPTIONS.find((o) => o.id === id);
 
 export default function Settings() {
   const c = useColors();
@@ -35,6 +40,8 @@ export default function Settings() {
   const [perm, setPerm] = useState<PermissionState>('undetermined');
   const [saver, setSaver] = useState(false);
   const [mapSheet, setMapSheet] = useState(false);
+  const [feedback, setFeedback] = useState<FeedbackKind | null>(null);
+  const units = useUnitChoice();
 
   useEffect(() => {
     getPermissionState().then(setPerm);
@@ -86,6 +93,30 @@ export default function Settings() {
     if (error) return ui.error('Could not delete account', errorMessage(error));
     await signOut();
   };
+
+  const chooseUnits = async () => {
+    const i = await ui.actions({
+      title: 'Units',
+      options: UNIT_OPTIONS.map((o) => ({
+        label: o.id === 'auto' ? `Automatic (${unitLabel(autoUnits())?.label})` : o.label,
+        hint: o.id === 'auto' ? `${o.hint} · ${unitLabel(autoUnits())?.hint}` : o.hint,
+        icon: (o.id === units ? 'checkmark-circle' : 'ellipse-outline') as IconName,
+      })),
+    });
+    if (i != null) setUnits(UNIT_OPTIONS[i].id);
+  };
+
+  const mapCredits = async () => {
+    const i = await ui.actions({
+      title: 'Map credits',
+      message:
+        'Map data © OpenStreetMap contributors. Map tiles by OpenFreeMap. Satellite imagery © Esri, Vantor, Earthstar Geographics and the GIS User Community.',
+      options: [{ label: 'OpenStreetMap copyright', icon: 'open-outline' }],
+    });
+    if (i === 0) Linking.openURL('https://www.openstreetmap.org/copyright');
+  };
+
+  const unitsText = units === 'auto' ? `Automatic · ${unitLabel(autoUnits())?.hint}` : `${unitLabel(units)?.label} · ${unitLabel(units)?.hint}`;
 
   const permText =
     perm === 'granted' ? 'Always on, works in the background' : perm === 'foreground-only' ? 'Only while the app is open. Tap to fix' : 'Off. Tap to fix';
@@ -176,6 +207,10 @@ export default function Settings() {
             subtitle={MAP_STYLES.find((s) => s.id === mapStyle)?.label}
             onPress={() => setMapSheet(true)}
           />
+          <Divider />
+          <Row icon="speedometer" title="Units" subtitle={unitsText} onPress={chooseUnits} />
+          <Divider />
+          <Row icon="information-circle" title="Map credits" onPress={mapCredits} />
         </Card>
 
         <SectionTitle>Notify me about</SectionTitle>
@@ -228,12 +263,19 @@ export default function Settings() {
           </>
         )}
 
+        <SectionTitle>Help</SectionTitle>
+        <Card>
+          <Row icon="bug" title="Report a bug" subtitle="Something not working right?" onPress={() => setFeedback('bug')} />
+          <Divider />
+          <Row icon="bulb" title="Feedback & ideas" subtitle="Suggest a feature or tell us what you think" onPress={() => setFeedback('idea')} />
+        </Card>
+
         <SectionTitle>About</SectionTitle>
         <Card>
           <Row
             icon="cloud-download"
             title="Check for updates"
-            subtitle={`Version ${Application.nativeApplicationVersion ?? '1.0.0'} · updates install automatically`}
+            subtitle={`Version ${Application.nativeApplicationVersion ?? '1.0.0'} · updates install by themselves`}
             onPress={() => checkForNewApk(true)}
           />
           {!!PRIVACY_URL && (
@@ -247,11 +289,9 @@ export default function Settings() {
           <Divider />
           <Row icon="trash" danger title="Delete account" onPress={deleteAccount} />
         </Card>
-        <Text style={{ color: c.textMuted, fontSize: 12, textAlign: 'center', marginTop: 4 }}>
-          Family Hub · free forever · no ads · your data stays private
-        </Text>
       </ScrollView>
       <MapTypeSheet visible={mapSheet} onClose={() => setMapSheet(false)} />
+      <FeedbackSheet kind={feedback} onClose={() => setFeedback(null)} />
     </View>
   );
 }

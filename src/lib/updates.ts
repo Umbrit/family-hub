@@ -2,8 +2,10 @@
  * Keeping every phone up to date without anyone reinstalling:
  *
  * 1. Silent updates (most changes): expo-updates downloads new app code in the
- *    background and switches to it the next time the app comes back to the
- *    foreground after a break. Nothing for the user to do.
+ *    background. It switches over by itself when you open the app (or come
+ *    back to it after a little while), before you've started doing anything.
+ *    If an update finishes downloading while you're using the app, a popup
+ *    offers "Update now" — one tap, back in a second.
  * 2. New-APK updates (rare, when native code changes): the app reads
  *    version.json from the website, downloads the new APK itself and opens
  *    Android's "Update" prompt — one tap.
@@ -13,38 +15,81 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as IntentLauncher from 'expo-intent-launcher';
 import * as Updates from 'expo-updates';
 import { AppState, Platform } from 'react-native';
-import { SITE_URL } from './invite';
+import { SITE_URL } from './site';
 import { ui } from './ui';
 
 type VersionInfo = { versionCode: number; versionName: string; url: string; notes?: string };
 
-let pendingReload = false;
+/** a newer version is downloaded and waiting */
+let ready = false;
+let checking: Promise<boolean> | null = null;
+let offered = false;
 let lastBackground = 0;
+/** how long after opening the app we may still switch without asking */
+const FRESH_MS = 8000;
+/** away at least this long → switch straight away on return */
+const AWAY_MS = 30_000;
 
-/** Check + download silent updates; apply when the app resumes after >= 10 min away. */
+/** restart into the downloaded version (brand-coloured screen for a moment) */
+export function applyUpdate() {
+  Updates.reloadAsync({ reloadScreenOptions: { backgroundColor: '#4F46E5', fade: true, spinner: { enabled: true, color: '#ffffff' } } }).catch(() =>
+    Updates.reloadAsync().catch(() => undefined),
+  );
+}
+
+/** check the server and download anything new; resolves true when an update is waiting */
+function fetchUpdate(): Promise<boolean> {
+  if (ready) return Promise.resolve(true);
+  checking ??= (async () => {
+    try {
+      const r = await Updates.checkForUpdateAsync();
+      if (!r.isAvailable) return false;
+      const f = await Updates.fetchUpdateAsync();
+      ready = f.isNew;
+      return ready;
+    } catch {
+      return false; // offline or server unreachable: try again next time
+    } finally {
+      checking = null;
+    }
+  })();
+  return checking;
+}
+
+async function offerUpdate() {
+  if (offered) return;
+  offered = true;
+  const now = await ui.confirm({
+    title: 'Update ready',
+    message: 'A newer version of Family Hub is ready. It only takes a second.',
+    confirmLabel: 'Update now',
+    cancelLabel: 'Later',
+    icon: 'cloud-download',
+  });
+  if (now) applyUpdate();
+  // "Later": it switches over by itself next time you come back to the app
+}
+
+/** Look for updates when the app opens / comes back, and get them onto the phone. */
 export function startAutoUpdates(): () => void {
   if (__DEV__ || !Updates.isEnabled) return () => undefined;
-  const check = async () => {
-    try {
-      const res = await Updates.checkForUpdateAsync();
-      if (res.isAvailable) {
-        const f = await Updates.fetchUpdateAsync();
-        if (f.isNew) pendingReload = true;
-      }
-    } catch {
-      // offline or server unreachable: try again later
-    }
+  const look = async (openedAt: number) => {
+    if (!(await fetchUpdate()) || AppState.currentState !== 'active') return;
+    // just opened: nothing in progress yet, so switch straight away; otherwise ask
+    if (Date.now() - openedAt < FRESH_MS) applyUpdate();
+    else offerUpdate();
   };
-  check();
+  look(Date.now());
   checkForNewApk().catch(() => undefined);
   const sub = AppState.addEventListener('change', (s) => {
     if (s === 'background') lastBackground = Date.now();
     if (s !== 'active') return;
-    if (pendingReload && Date.now() - lastBackground > 10 * 60 * 1000) {
-      Updates.reloadAsync().catch(() => undefined);
+    if (ready) {
+      if (Date.now() - lastBackground >= AWAY_MS) applyUpdate();
+      else offerUpdate();
       return;
     }
-    check();
+    look(Date.now());
     checkForNewApk().catch(() => undefined);
   });
   return () => sub.remove();
@@ -67,22 +112,9 @@ export async function checkForNewApk(manual = false): Promise<void> {
   if (!(info.versionCode > installed)) {
     if (manual) {
       // also pull any silent update right now
-      try {
-        const r = await Updates.checkForUpdateAsync();
-        if (r.isAvailable) {
-          await Updates.fetchUpdateAsync();
-          const now = await ui.confirm({
-            title: 'Update ready',
-            message: 'Family Hub will restart to finish updating.',
-            confirmLabel: 'Restart now',
-            cancelLabel: 'Later',
-            icon: 'cloud-download',
-          });
-          if (now) Updates.reloadAsync().catch(() => undefined);
-          return;
-        }
-      } catch {
-        // ignore
+      if (Updates.isEnabled && (await fetchUpdate())) {
+        offered = false;
+        return offerUpdate();
       }
       ui.toast(`You’re up to date · Family Hub ${Application.nativeApplicationVersion ?? ''}`);
     }

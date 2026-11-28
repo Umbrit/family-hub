@@ -9,6 +9,7 @@ import type { StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
 import * as Location from 'expo-location';
 import { useEffect, useSyncExternalStore } from 'react';
 import { useColorScheme } from 'react-native';
+import { SITE_URL } from './site';
 import { buildFamilyStyle, isDarkOutside, type Imagery } from './mapTheme';
 
 export type MapStyleId = 'auto' | 'standard' | 'satellite';
@@ -23,6 +24,8 @@ const BASE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const FALLBACK_DAY = 'https://tiles.openfreemap.org/styles/liberty';
 const FALLBACK_NIGHT = 'https://tiles.openfreemap.org/styles/dark';
 const ESRI_KEY = process.env.EXPO_PUBLIC_ESRI_KEY;
+/** icon sheet with the coloured place pins (scripts/make-sprite.py → site/map) */
+const SPRITE = process.env.EXPO_PUBLIC_MAP_SPRITE ?? `${SITE_URL}/map/sprite`;
 const IMAGERY_TILES =
   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}' + (ESRI_KEY ? `?token=${ESRI_KEY}` : '');
 
@@ -45,7 +48,8 @@ function store<T>(initial: T) {
 }
 
 // ---------- chosen map type (remembered per phone) ----------
-const KEY = 'fh.mapStyle';
+// v2: everyone was moved back to Auto when it became the default
+const KEY = 'fh.mapStyle.v2';
 const choice = store<MapStyleId>('auto');
 let choiceLoaded = false;
 function loadChoice() {
@@ -54,7 +58,6 @@ function loadChoice() {
   AsyncStorage.getItem(KEY)
     .then((v) => {
       if (v === 'auto' || v === 'standard' || v === 'satellite') choice.set(v);
-      else if (v === 'light' || v === 'dark') choice.set('standard'); // older versions had these
     })
     .catch(() => undefined);
 }
@@ -123,7 +126,7 @@ function styleFor(b: StyleSpecification, id: MapStyleId, dark: boolean): StyleSp
   const k = `${imagery}|${dark}`;
   let s = built.get(k);
   if (!s) {
-    s = buildFamilyStyle(b, { dark, imagery, imageryTiles: IMAGERY_TILES });
+    s = buildFamilyStyle(b, { dark, imagery, imageryTiles: IMAGERY_TILES, sprite: SPRITE });
     built.set(k, s);
   }
   return s;

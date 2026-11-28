@@ -19,15 +19,16 @@ const ctx = await browser.newContext({
   colorScheme: dark ? 'dark' : 'light',
   geolocation: { latitude: 51.4613, longitude: -0.3037 },
   permissions: ['geolocation'],
+  timezoneId: 'Europe/London',
   isMobile: true,
   hasTouch: true,
 });
 await ctx.addInitScript(() => {
   localStorage.setItem('fh.permissionsDone', '1');
   localStorage.setItem('fh.activeCircle', 'c-fam');
-  if (window.__FH_MAPSTYLE) localStorage.setItem('fh.mapStyle', window.__FH_MAPSTYLE);
+  if (window.__FH_MAPSTYLE) localStorage.setItem('fh.mapStyle.v2', window.__FH_MAPSTYLE);
 });
-if (process.env.MAPSTYLE) await ctx.addInitScript((s) => localStorage.setItem('fh.mapStyle', s), process.env.MAPSTYLE);
+if (process.env.MAPSTYLE) await ctx.addInitScript((s) => localStorage.setItem('fh.mapStyle.v2', s), process.env.MAPSTYLE);
 const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(`${e.message}`));

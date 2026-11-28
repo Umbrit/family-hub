@@ -279,6 +279,14 @@ select t_eq('stranger sees only own profile', (select count(*)::int from profile
 select t_as(t_id('Dad'));
 select t_eq('Dad sees all 4 family locations', (select count(*)::int from member_locations), 4);
 select t_eq('Dad sees family chat', (select count(*)::int from messages) > 0, true);
+-- feedback: anyone can send it, nobody can read it back through the app
+insert into feedback (kind, message, app_version, device) values ('bug', 'Map stays blank', 'Family Hub 1.1.0', 'Pixel 7 · Android 15');
+select t_eq('sent feedback is not readable in the app', (select count(*)::int from feedback), 0);
+do $$ begin
+  insert into feedback (user_id, kind, message) values (t_id('Mom'), 'idea', 'pretending to be Mom');
+  raise exception 'FAIL: feedback sent as someone else';
+exception when insufficient_privilege then raise notice 'ok  feedback can''t be sent as someone else';
+end $$;
 -- chat: delete own messages, admins delete any, clear for me / for everyone
 select t_as(t_id('Ava'));
 do $$ declare n int; begin
@@ -357,5 +365,8 @@ select t_eq('Ben removed from circle', (select count(*)::int from circle_members
 select t_as(t_id('Stranger'));
 select leave_circle((select circle_id from circle_members where user_id = t_id('Stranger')));
 select t_eq('empty circle deleted', (select count(*)::int from circles where name = 'Other family'), 0);
+
+reset role;
+select t_eq('feedback stored with sender', (select count(*)::int from feedback where kind = 'bug' and user_id is not null), 1);
 
 \echo ALL SCENARIOS PASSED

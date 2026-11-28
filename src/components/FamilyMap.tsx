@@ -8,13 +8,13 @@ import {
   Layer,
   Map,
   Marker,
-  NativeUserLocation,
   ViewAnnotation,
   type CameraRef,
   type ViewStateChangeEvent,
 } from '@maplibre/maplibre-react-native';
 import { forwardRef, useImperativeHandle, useMemo, useRef, type ReactElement, type ReactNode } from 'react';
-import { type NativeSyntheticEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type NativeSyntheticEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { MapCredit } from '@/components/MapCredit';
 import { overlayColors, useResolvedMapStyle, type MapStyleId } from '@/lib/mapStyles';
 import type { Place } from '@/lib/types';
 
@@ -30,7 +30,6 @@ export type RegionInfo = LatLng & { zoom: number; userInteraction: boolean };
 type Props = {
   style?: StyleProp<ViewStyle>;
   initial?: LatLng & { zoom?: number };
-  showUser?: boolean;
   /** places drawn as radius circles */
   places?: Pick<Place, 'id' | 'lat' | 'lng' | 'radius'>[];
   path?: LatLng[];
@@ -41,8 +40,13 @@ type Props = {
   mapType?: MapStyleId;
   /** tap on the map (not on a marker) */
   onPress?: (p: LatLng) => void;
-  /** where the (required) map credits button sits; keep it clear of overlays */
-  attributionPosition?: { top?: number; bottom?: number; left?: number; right?: number };
+  /** where the short-lived map credit line sits; keep it clear of overlays */
+  attributionPosition?: {
+    top?: number;
+    bottom?: number;
+    left?: number;
+    right?: number;
+  };
   children?: ReactNode;
 };
 
@@ -63,28 +67,74 @@ function toRegion(e: NativeSyntheticEvent<ViewStateChangeEvent>): RegionInfo {
   return { lng: center[0], lat: center[1], zoom, userInteraction };
 }
 
+/** Before we know where anyone is: the whole world rather than one country. */
+const WORLD = { center: [10, 30] as [number, number], zoom: 1.4 };
+
 export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
-  { style, initial, showUser, places, path, pathColor = '#4F46E5', onRegionChanging, onRegionChanged, mapType, attributionPosition, onPress, children },
+  {
+    style,
+    initial,
+    places,
+    path,
+    pathColor = '#4F46E5',
+    onRegionChanging,
+    onRegionChanged,
+    mapType,
+    attributionPosition,
+    onPress,
+    children,
+  },
   ref,
 ) {
   const { id: styleId, dark, style: mapStyle } = useResolvedMapStyle(mapType);
   const ov = overlayColors(styleId, dark);
   const camera = useRef<CameraRef>(null);
+  // The native camera silently drops moves sent before the map has loaded
+  // (that's what left new places stuck on the default view), so hold the
+  // latest one until it's ready.
+  const loaded = useRef(false);
+  const pending = useRef<(() => void) | null>(null);
+  const move = (fn: () => void, tries = 0) => {
+    if (!loaded.current) {
+      pending.current = fn;
+      return;
+    }
+    try {
+      fn();
+    } catch {
+      // camera not attached yet: try again shortly
+      if (tries < 10) setTimeout(() => move(fn, tries + 1), 300);
+    }
+  };
+  const onLoaded = () => {
+    loaded.current = true;
+    const fn = pending.current;
+    pending.current = null;
+    if (fn) setTimeout(() => move(fn), 50);
+  };
 
   useImperativeHandle(ref, () => ({
-    focus: (p, zoom = 15) => camera.current?.easeTo({ center: [p.lng, p.lat], zoom, duration: 450 }),
+    focus: (p, zoom = 15) => move(() => camera.current?.easeTo({ center: [p.lng, p.lat], zoom, duration: 450 })),
     fit: (points, padding) => {
       if (points.length === 0) return;
       if (points.length === 1) {
-        camera.current?.easeTo({ center: [points[0].lng, points[0].lat], zoom: 14, duration: 450 });
+        move(() =>
+          camera.current?.easeTo({
+            center: [points[0].lng, points[0].lat],
+            zoom: 14,
+            duration: 450,
+          }),
+        );
         return;
       }
       const lngs = points.map((p) => p.lng);
       const lats = points.map((p) => p.lat);
-      camera.current?.fitBounds([Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)], {
-        padding: { top: 80, right: 60, bottom: 80, left: 60, ...padding },
-        duration: 500,
-      });
+      move(() =>
+        camera.current?.fitBounds([Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)], {
+          padding: { top: 80, right: 60, bottom: 80, left: 60, ...padding },
+          duration: 500,
+        }),
+      );
     },
   }));
 
@@ -95,7 +145,10 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
         type: 'Feature',
         id: p.id,
         properties: {},
-        geometry: { type: 'Polygon', coordinates: [circlePolygon(p.lat, p.lng, p.radius)] },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [circlePolygon(p.lat, p.lng, p.radius)],
+        },
       })),
     }),
     [places],
@@ -104,60 +157,72 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
   const pathShape = useMemo<GeoJSON.Feature | null>(
     () =>
       path && path.length > 1
-        ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: path.map((p) => [p.lng, p.lat]) } }
+        ? {
+            type: 'Feature',
+            properties: {},
+            geometry: {
+              type: 'LineString',
+              coordinates: path.map((p) => [p.lng, p.lat]),
+            },
+          }
         : null,
     [path],
   );
 
   return (
-    <Map
-      style={style ?? { flex: 1 }}
-      mapStyle={mapStyle}
-      logo={false}
-      compass={false}
-      attribution
-      attributionPosition={(attributionPosition ?? { bottom: 8, left: 8 }) as never}
-      touchPitch={false}
-      onPress={
-        onPress
-          ? (e) => {
-              const [lng, lat] = e.nativeEvent.lngLat;
-              onPress({ lat, lng });
-            }
-          : undefined
-      }
-      onRegionIsChanging={onRegionChanging ? (e) => onRegionChanging(toRegion(e)) : undefined}
-      onRegionDidChange={onRegionChanged ? (e) => onRegionChanged(toRegion(e)) : undefined}
-    >
-      <Camera
-        ref={camera}
-        initialViewState={
-          initial
-            ? { center: [initial.lng, initial.lat], zoom: initial.zoom ?? 14 }
-            : { center: [-98.35, 39.5], zoom: 3 }
+    <View style={[styles.box, style ?? { flex: 1 }]}>
+      <Map
+        style={StyleSheet.absoluteFill}
+        mapStyle={mapStyle}
+        logo={false}
+        compass={false}
+        attribution={false}
+        touchPitch={false}
+        onDidFinishLoadingMap={onLoaded}
+        onPress={
+          onPress
+            ? (e) => {
+                const [lng, lat] = e.nativeEvent.lngLat;
+                onPress({ lat, lng });
+              }
+            : undefined
         }
-      />
-      {showUser && <NativeUserLocation />}
-      {places && places.length > 0 && (
-        <GeoJSONSource id="fh-places" data={placeShapes}>
-          <Layer type="fill" id="fh-places-fill" paint={{ 'fill-color': ov.fill }} />
-          <Layer type="line" id="fh-places-line" paint={{ 'line-color': ov.line, 'line-width': 2, 'line-dasharray': [2, 1.5] }} />
-        </GeoJSONSource>
-      )}
-      {pathShape && (
-        <GeoJSONSource id="fh-path" data={pathShape}>
-          <Layer
-            type="line"
-            id="fh-path-line"
-            layout={{ 'line-cap': 'round', 'line-join': 'round' }}
-            paint={{ 'line-color': pathColor, 'line-width': 4 }}
-          />
-        </GeoJSONSource>
-      )}
-      {children}
-    </Map>
+        onRegionIsChanging={onRegionChanging ? (e) => onRegionChanging(toRegion(e)) : undefined}
+        onRegionDidChange={onRegionChanged ? (e) => onRegionChanged(toRegion(e)) : undefined}
+      >
+        <Camera ref={camera} initialViewState={initial ? { center: [initial.lng, initial.lat], zoom: initial.zoom ?? 14 } : WORLD} />
+        {places && places.length > 0 && (
+          <GeoJSONSource id="fh-places" data={placeShapes}>
+            <Layer type="fill" id="fh-places-fill" paint={{ 'fill-color': ov.fill }} />
+            <Layer
+              type="line"
+              id="fh-places-line"
+              paint={{
+                'line-color': ov.line,
+                'line-width': 2,
+                'line-dasharray': [2, 1.5],
+              }}
+            />
+          </GeoJSONSource>
+        )}
+        {pathShape && (
+          <GeoJSONSource id="fh-path" data={pathShape}>
+            <Layer
+              type="line"
+              id="fh-path-line"
+              layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+              paint={{ 'line-color': pathColor, 'line-width': 4 }}
+            />
+          </GeoJSONSource>
+        )}
+        {children}
+      </Map>
+      <MapCredit position={attributionPosition} imagery={styleId !== 'standard'} light={dark || styleId === 'satellite'} />
+    </View>
   );
 });
+
+const styles = StyleSheet.create({ box: { overflow: 'hidden' } });
 
 /** A React view pinned to a coordinate. */
 export function MapMarker({
@@ -190,7 +255,10 @@ export function DraggablePin({
   onDragEnd: (p: LatLng) => void;
   children: ReactElement;
 }) {
-  const at = (e: { nativeEvent: { lngLat: [number, number] } }) => ({ lng: e.nativeEvent.lngLat[0], lat: e.nativeEvent.lngLat[1] });
+  const at = (e: { nativeEvent: { lngLat: [number, number] } }) => ({
+    lng: e.nativeEvent.lngLat[0],
+    lat: e.nativeEvent.lngLat[1],
+  });
   return (
     <ViewAnnotation
       id="fh-drag-pin"

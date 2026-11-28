@@ -13,6 +13,7 @@ import { errorMessage, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
 import type { PlaceEvent, Trip } from '@/lib/types';
 import { ui } from '@/lib/ui';
+import { useUnits } from '@/lib/units';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
 
@@ -30,6 +31,7 @@ function dayRange(offset: number) {
 
 export default function MemberDetail() {
   const c = useColors();
+  useUnits(); // re-render when units change in Settings
   const { id } = useLocalSearchParams<{ id: string }>();
   const { session } = useAuth();
   const { memberById, places, placeById } = useFamily();
