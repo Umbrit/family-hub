@@ -11,7 +11,9 @@ import { installCrashReporter, reportError } from '@/lib/crashReport';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ensureChannels, registerPushToken } from '@/lib/notifications';
 import { ServerSetup } from '@/components/ServerSetup';
+import { TourHost } from '@/components/Tour';
 import { UIHost } from '@/components/UIHost';
+import { showWhatsNewIfNeeded } from '@/lib/tour';
 import { deliverLocalNotifications } from '@/lib/localAlerts';
 import { startAutoUpdates } from '@/lib/updates';
 import { ensureServerConfig, isBaked } from '@/lib/supabase';
@@ -140,6 +142,14 @@ function Gate() {
     return () => sub.remove();
   }, []);
 
+  // once the app is ready: explain what changed since the last time (one card per update)
+  useEffect(() => {
+    if (!booting && session && circles.length > 0 && permsDone) {
+      const t = setTimeout(() => showWhatsNewIfNeeded(false), 1500);
+      return () => clearTimeout(t);
+    }
+  }, [booting, session, circles.length, permsDone]);
+
   if (booting) return <View style={{ flex: 1, backgroundColor: c.primary }} />;
 
   const signedIn = !!session;
@@ -182,6 +192,7 @@ function Gate() {
         <Stack.Screen name="join" options={{ headerShown: false }} />
         <Stack.Screen name="reset-password" options={{ title: 'New password' }} />
       </Stack>
+      {onboarded && <TourHost />}
     </>
   );
 }

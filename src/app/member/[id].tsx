@@ -5,6 +5,8 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { FamilyMap, MapMarker, type FamilyMapRef } from '@/components/FamilyMap';
+import { RenameSheet } from '@/components/RenameSheet';
+import { TourTarget } from '@/components/Tour';
 import { Avatar, BatteryBadge, Chip, Empty, SectionTitle, type IconName } from '@/components/ui';
 import { TRIP_MODE, tripMode } from '@/lib/activity';
 import { clockTime, dayLabel, distance, duration, joinNames, speed, timeAgo } from '@/lib/format';
@@ -44,6 +46,7 @@ export default function MemberDetail() {
   const [loadingDay, setLoadingDay] = useState(true);
   const [address, setAddress] = useState<string | null>(null);
   const [pinging, setPinging] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   const isMe = id === session?.user.id;
 
   const loc = m?.location;
@@ -125,7 +128,29 @@ export default function MemberDetail() {
 
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 40 }} style={{ backgroundColor: c.bg }}>
-      <Stack.Screen options={{ title: isMe ? 'You' : m.display_name }} />
+      <Stack.Screen
+        options={{
+          title: isMe ? 'You' : m.display_name,
+          headerRight: isMe
+            ? undefined
+            : () => (
+                <TourTarget id="member-menu">
+                  <Pressable
+                    accessibilityLabel="More options"
+                    hitSlop={10}
+                    onPress={async () => {
+                      const i = await ui.actions({ title: m.display_name, options: [{ label: 'Change name', icon: 'pencil', hint: 'Only you see this name' }] });
+                      if (i === 0) setRenaming(true);
+                    }}
+                    style={{ padding: 8 }}
+                  >
+                    <Ionicons name="ellipsis-vertical" size={22} color={c.text} />
+                  </Pressable>
+                </TourTarget>
+              ),
+        }}
+      />
+      <RenameSheet memberId={renaming ? m.id : null} onClose={() => setRenaming(false)} />
       <View style={{ height: 290 }}>
         <FamilyMap
           ref={map}

@@ -279,6 +279,18 @@ select t_eq('stranger sees only own profile', (select count(*)::int from profile
 select t_as(t_id('Dad'));
 select t_eq('Dad sees all 4 family locations', (select count(*)::int from member_locations), 4);
 select t_eq('Dad sees family chat', (select count(*)::int from messages) > 0, true);
+-- nicknames: private to the person who set them, only for people in your circles
+select t_as(t_id('Dad'));
+insert into member_nicknames (subject_id, nickname) values (t_id('Mom'), 'Mum');
+select t_eq('Dad sees his nickname for Mom', (select nickname from member_nicknames where subject_id = t_id('Mom')), 'Mum');
+select t_as(t_id('Mom'));
+select t_eq('Mom can''t see what Dad calls her', (select count(*)::int from member_nicknames), 0);
+select t_as(t_id('Dad'));
+do $$ begin
+  insert into member_nicknames (subject_id, nickname) values (t_id('Stranger'), 'Nope');
+  raise exception 'FAIL: nickname for someone outside your circles';
+exception when insufficient_privilege then raise notice 'ok  can''t nickname people outside your circles';
+end $$;
 -- live mode: phones speed up while a family member has the app open
 select t_eq('nobody watching at first', circle_watched(), false);
 select t_as(t_id('Mom'));

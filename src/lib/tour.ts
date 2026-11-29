@@ -1,0 +1,83 @@
+/**
+ * "What's new" popups with a guided tour. Add an entry to RELEASES for each
+ * update worth explaining: a card opens when the app starts, and "Show me"
+ * walks through the steps with an arrow pointing at the real buttons. People
+ * can skip at any time; each release is shown once.
+ */
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useSyncExternalStore } from 'react';
+
+export type TourStep = {
+  /** TourTarget id to point at */
+  target: string;
+  text: string;
+  /** screen to open first (may use the family's data) */
+  route?: (ctx: { otherMemberId?: string }) => string;
+};
+export type Release = { id: string; title: string; points: { icon: string; text: string }[]; steps: TourStep[] };
+
+/** newest last */
+export const RELEASES: Release[] = [
+  {
+    id: '2026-11-29-names',
+    title: 'What’s new',
+    points: [
+      { icon: 'pencil', text: 'Rename anyone just for you: hold their name, then tap ⋮ → Change name' },
+      { icon: 'location', text: 'Turning on location now asks right inside the app' },
+      { icon: 'speedometer', text: 'Faster, smoother location updates' },
+    ],
+    steps: [
+      { target: 'person-row', route: () => '/(tabs)', text: 'Hold down on someone’s name to open their profile.' },
+      { target: 'member-menu', route: ({ otherMemberId }) => (otherMemberId ? `/member/${otherMemberId}` : '/(tabs)'), text: 'Tap ⋮ and choose Change name, e.g. “Mum”.' },
+      { target: 'settings-location', route: () => '/(tabs)/settings', text: 'Tap here any time to turn location on. No need to dig through phone settings.' },
+    ],
+  },
+];
+
+const SEEN_KEY = 'fh.releaseSeen.v1';
+
+type State = { release: Release | null; touring: boolean; step: number };
+let state: State = { release: null, touring: false, step: 0 };
+const ls = new Set<() => void>();
+const set = (p: Partial<State>) => {
+  state = { ...state, ...p };
+  ls.forEach((l) => l());
+};
+export const tourStore = {
+  get: () => state,
+  subscribe: (l: () => void) => {
+    ls.add(l);
+    return () => ls.delete(l);
+  },
+};
+export const useTour = () => useSyncExternalStore(tourStore.subscribe, tourStore.get);
+
+let checked = false;
+/** Call once the app is ready: opens the card for the newest release not seen yet. */
+export async function showWhatsNewIfNeeded(isFreshInstall: boolean) {
+  if (checked) return;
+  checked = true;
+  const latest = RELEASES[RELEASES.length - 1];
+  const seen = await AsyncStorage.getItem(SEEN_KEY).catch(() => null);
+  if (seen === latest.id) return;
+  if (seen == null && isFreshInstall) {
+    // brand new install: they haven't missed anything
+    await AsyncStorage.setItem(SEEN_KEY, latest.id).catch(() => undefined);
+    return;
+  }
+  set({ release: latest, touring: false, step: 0 });
+}
+
+function markSeen() {
+  if (state.release) AsyncStorage.setItem(SEEN_KEY, state.release.id).catch(() => undefined);
+}
+export const startTour = () => set({ touring: true, step: 0 });
+export const nextStep = () => {
+  if (!state.release) return;
+  if (state.step + 1 >= state.release.steps.length) return endTour();
+  set({ step: state.step + 1 });
+};
+export function endTour() {
+  markSeen();
+  set({ release: null, touring: false, step: 0 });
+}

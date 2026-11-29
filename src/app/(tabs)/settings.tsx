@@ -3,16 +3,18 @@ import * as Application from 'expo-application';
 import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CircleBadge } from '@/components/CircleMenu';
 import { FeedbackSheet } from '@/components/FeedbackSheet';
 import { MapTypeSheet } from '@/components/MapTypeSheet';
+import { TourTarget } from '@/components/Tour';
 import { Avatar, Card, Divider, Row, ScreenHeader, SectionTitle, ToggleRow, type IconName } from '@/components/ui';
 import type { FeedbackKind } from '@/lib/feedback';
 import {
   getAndReportNow,
   getPermissionState,
+  requestPermissions,
   isBatterySaver,
   setBatterySaver,
   startSharing,
@@ -43,10 +45,36 @@ export default function Settings() {
   const [feedback, setFeedback] = useState<FeedbackKind | null>(null);
   const units = useUnitChoice();
 
+  const refreshPerm = useCallback(() => getPermissionState().then(setPerm), []);
   useEffect(() => {
-    getPermissionState().then(setPerm);
+    refreshPerm();
     isBatterySaver().then(setSaver);
-  }, []);
+    // coming back from the phone's settings: pick up what was changed there
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') refreshPerm();
+    });
+    return () => sub.remove();
+  }, [refreshPerm]);
+
+  /** ask in the app first; only send people to the phone's settings when Android makes them */
+  const fixPermission = async () => {
+    const before = await getPermissionState();
+    const after = await requestPermissions();
+    setPerm(after);
+    if (after === 'granted') {
+      await startSharing().catch(() => undefined);
+      await getAndReportNow().catch(() => undefined);
+      ui.toast('Location is on');
+      return;
+    }
+    if (after === 'foreground-only' && before !== 'foreground-only') {
+      // Android shows "Allow all the time" on its own settings page: take them straight there
+      ui.toast('Choose “Allow all the time”', 'info', 'Then come back to Family Hub');
+      setTimeout(() => Linking.openSettings(), 900);
+      return;
+    }
+    Linking.openSettings();
+  };
 
   if (!profile) return null;
 
@@ -157,13 +185,15 @@ export default function Settings() {
             onChange={toggleSharing}
           />
           <Divider />
+<TourTarget id="settings-location">
           <Row
             icon="shield-checkmark"
             iconColor={perm === 'granted' ? c.accent : c.warning}
             title="Location permission"
             subtitle={permText}
-            onPress={perm === 'granted' ? undefined : () => Linking.openSettings()}
+            onPress={perm === 'granted' ? undefined : fixPermission}
           />
+          </TourTarget>
           <Divider />
           <ToggleRow
             icon="leaf"

@@ -106,4 +106,4 @@ export type AppNotification = {
   created_at: string;
 };
 
-export type Member = Profile & { role: 'admin' | 'member'; location: MemberLocation | null };
+export type Member = Profile & { role: 'admin' | 'member'; location: MemberLocation | null; /** their own name (display_name may be your nickname for them) */ real_name: string };

@@ -15,6 +15,8 @@ type FamilyState = {
   isAdmin: boolean;
   selectCircle: (id: string) => Promise<void>;
   reload: () => Promise<void>;
+  /** rename someone just for you (null/empty = back to their own name) */
+  setNickname: (id: string, name: string | null) => Promise<void>;
   memberById: (id: string | null | undefined) => Member | undefined;
   placeById: (id: string | null | undefined) => Place | undefined;
 };
@@ -31,6 +33,35 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
   const [profiles, setProfiles] = useState<Record<string, Profile>>({});
   const [locations, setLocations] = useState<Record<string, MemberLocation>>({});
   const [places, setPlaces] = useState<Place[]>([]);
+  const [nicks, setNicks] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!uid) return;
+    supabase
+      .from('member_nicknames')
+      .select('subject_id,nickname')
+      .then(({ data }: { data: { subject_id: string; nickname: string }[] | null }) =>
+        setNicks(Object.fromEntries((data ?? []).map((r) => [r.subject_id, r.nickname]))),
+      );
+  }, [uid]);
+
+  const setNickname = useCallback(
+    async (id: string, name: string | null) => {
+      const nick = name?.trim() ?? '';
+      if (!uid) return;
+      const { error } = nick
+        ? await supabase.from('member_nicknames').upsert({ owner_id: uid, subject_id: id, nickname: nick })
+        : await supabase.from('member_nicknames').delete().eq('owner_id', uid).eq('subject_id', id);
+      if (error) throw error;
+      setNicks((prev) => {
+        const next = { ...prev };
+        if (nick) next[id] = nick;
+        else delete next[id];
+        return next;
+      });
+    },
+    [uid],
+  );
 
   const loadCircles = useCallback(async () => {
     if (!uid) {
@@ -142,8 +173,11 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
     () =>
       memberRows
         .filter((r) => profiles[r.user_id])
-        .map((r) => ({ ...profiles[r.user_id], role: r.role, location: locations[r.user_id] ?? null })),
-    [memberRows, profiles, locations],
+        .map((r) => {
+          const p = profiles[r.user_id];
+          return { ...p, display_name: nicks[r.user_id] ?? p.display_name, real_name: p.display_name, role: r.role, location: locations[r.user_id] ?? null };
+        }),
+    [memberRows, profiles, locations, nicks],
   );
 
   const circle = circles.find((c) => c.id === activeId) ?? null;
@@ -152,8 +186,8 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
   const placeById = useCallback((id: string | null | undefined) => places.find((p) => p.id === id), [places]);
 
   const value = useMemo(
-    () => ({ ready, circles, circle, members, places, isAdmin, selectCircle, reload, memberById, placeById }),
-    [ready, circles, circle, members, places, isAdmin, selectCircle, reload, memberById, placeById],
+    () => ({ ready, circles, circle, members, places, isAdmin, selectCircle, reload, setNickname, memberById, placeById }),
+    [ready, circles, circle, members, places, isAdmin, selectCircle, reload, setNickname, memberById, placeById],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

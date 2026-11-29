@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -9,6 +10,7 @@ import { MapTypeSheet } from '@/components/MapTypeSheet';
 import { MemberMarker } from '@/components/MemberMarker';
 import { CheckInModal, SosModal } from '@/components/SafetySheets';
 import { Avatar, BatteryBadge, IconButton, PillButton, type IconName } from '@/components/ui';
+import { TourTarget } from '@/components/Tour';
 import { ACTIVITY, activityOf } from '@/lib/activity';
 import { distance, haversine } from '@/lib/format';
 import { getAndReportNow } from '@/lib/location';
@@ -238,9 +240,16 @@ export default function MapScreen() {
           </View>
         </View>
         <ScrollView contentContainerStyle={{ paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
-          {sorted.map((m) => (
-            <PersonRow key={m.id} m={m} isMe={m.id === me?.id} me={me} now={now} places={places} />
-          ))}
+          {sorted.map((m) => {
+            const row = <PersonRow key={m.id} m={m} isMe={m.id === me?.id} me={me} now={now} places={places} />;
+            return m.id === sorted.find((x) => x.id !== me?.id)?.id ? (
+              <TourTarget key={m.id} id="person-row">
+                {row}
+              </TourTarget>
+            ) : (
+              row
+            );
+          })}
           <Pressable onPress={() => setMenu(true)} style={({ pressed }) => [styles.row, { opacity: pressed ? 0.6 : 1 }]}>
             <View style={[styles.addIcon, { borderColor: c.primary }]}>
               <Ionicons name="person-add" size={20} color={c.primary} />
@@ -281,6 +290,11 @@ function PersonRow({ m, isMe, me, now, places }: { m: Member; isMe: boolean; me?
   return (
     <Pressable
       onPress={() => router.push({ pathname: '/member/[id]', params: { id: m.id } })}
+      onLongPress={() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+        router.push({ pathname: '/member/[id]', params: { id: m.id } });
+      }}
+      delayLongPress={350}
       style={({ pressed }) => [styles.row, { backgroundColor: pressed ? c.input : 'transparent' }]}
     >
       <View style={[styles.ring, { borderColor: stale ? c.border : tone }]}>

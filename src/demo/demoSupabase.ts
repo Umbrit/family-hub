@@ -88,6 +88,7 @@ const db: Record<string, Row[]> = {
   ),
   push_tokens: [],
   client_errors: [],
+  member_nicknames: [],
   feedback: [
     { id: 1, user_id: ME, kind: 'bug', message: 'The map stayed on the US when I added a new place', status: 'fixed', created_at: ago(1500), updated_at: ago(90) },
     { id: 2, user_id: ME, kind: 'idea', message: 'Could it remind someone if they forget to check in after school?', status: 'looking', created_at: ago(300), updated_at: ago(45) },
