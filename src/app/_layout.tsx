@@ -1,6 +1,6 @@
 // '@/lib/location' must stay the first import: it registers the background
 // location task at module load (needed when the OS relaunches the app headlessly).
-import { getAndReportNow, getPermissionState, startSharing } from '@/lib/location';
+import { getAndReportNow, getPermissionState, startLiveWatch, startSharing } from '@/lib/location';
 import * as Notifications from 'expo-notifications';
 import { router, SplashScreen, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -101,9 +101,14 @@ function Gate() {
     }
     deliverLocalNotifications().catch(() => undefined);
     // while open, pick up family alerts promptly even without push
+    // app open: fast live location, and tell the family's phones someone is watching
+    let stopLive: (() => void) | null = AppState.currentState === 'active' && !profile?.sharing_paused ? startLiveWatch() : null;
     const poll = setInterval(() => deliverLocalNotifications().catch(() => undefined), 20_000);
     const sub = AppState.addEventListener('change', async (s) => {
+      stopLive?.();
+      stopLive = null;
       if (s !== 'active') return;
+      if (!profile?.sharing_paused) stopLive = startLiveWatch();
       deliverLocalNotifications().catch(() => undefined);
       if (profile?.sharing_paused) return;
       if ((await getPermissionState()) !== 'denied') {
@@ -112,6 +117,7 @@ function Gate() {
       }
     });
     return () => {
+      stopLive?.();
       clearInterval(poll);
       sub.remove();
     };

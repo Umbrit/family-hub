@@ -134,6 +134,44 @@ async function flushQueue(): Promise<void> {
   }
 }
 
+// ---------- how often to ask for a fix ----------
+// still: relaxed. active: moving, so a quicker rhythm. live: someone has the app
+// open and is watching the map. Switching is decided from the fixes themselves
+// (speed / distance), so no extra sensors or battery are involved.
+type Mode = 'still' | 'active' | 'live';
+const MODE_KEY = 'fh.locMode.v1';
+const MOVED_KEY = 'fh.lastMoveAt.v1';
+const MODE_MS = { still: 30_000, active: 5_000, live: 2_000 } as const;
+let lastWatchCheck = 0;
+let watched = false;
+
+async function currentMode(): Promise<Mode> {
+  const v = await AsyncStorage.getItem(MODE_KEY).catch(() => null);
+  return v === 'active' || v === 'live' ? v : 'still';
+}
+
+async function anyoneWatching(): Promise<boolean> {
+  if (Date.now() - lastWatchCheck < 20_000) return watched;
+  lastWatchCheck = Date.now();
+  try {
+    const { data, error } = await supabase.rpc('circle_watched');
+    if (!error) watched = data === true;
+  } catch {
+    // keep the last answer
+  }
+  return watched;
+}
+
+async function adjustMode(fixes: Location.LocationObject[]): Promise<void> {
+  const now = Date.now();
+  const last = fixes[fixes.length - 1];
+  const moving = fixes.some((f) => (f.coords.speed ?? 0) >= 1.2) || (fixes.length > 1 && metres(toPoint(fixes[0]), toPoint(last)) >= 25);
+  if (moving) await AsyncStorage.setItem(MOVED_KEY, String(now)).catch(() => undefined);
+  const movedAt = Number((await AsyncStorage.getItem(MOVED_KEY).catch(() => null)) ?? 0);
+  const want: Mode = (await anyoneWatching()) ? 'live' : now - movedAt < 2 * 60_000 ? 'active' : 'still';
+  if (want !== (await currentMode()) && !(await isBatterySaver() && want === 'active')) await startSharing(true, want);
+}
+
 TaskManager.defineTask<{ locations: Location.LocationObject[] }>(LOCATION_TASK, async ({ data, error }) => {
   if (error || !data?.locations?.length) return;
   try {
@@ -143,11 +181,49 @@ TaskManager.defineTask<{ locations: Location.LocationObject[] }>(LOCATION_TASK, 
     // never throw from a background task
   }
   try {
+    await adjustMode(data.locations);
+  } catch {
+    // ignore
+  }
+  try {
     await deliverLocalNotifications();
   } catch {
     // ignore
   }
 });
+
+/**
+ * While the app is open: report your own position about every second (so the
+ * family sees you move smoothly) and tell the server someone is watching, which
+ * makes the other phones report faster too. Returns a stop function.
+ */
+export function startLiveWatch(): () => void {
+  if (Platform.OS === 'web') return () => undefined;
+  let sub: Location.LocationSubscription | null = null;
+  let stopped = false;
+  let lastSent: Point | null = null;
+  const ping = () => supabase.rpc('set_watching').then(() => undefined, () => undefined);
+  ping();
+  const timer = setInterval(ping, 20_000);
+  Location.getForegroundPermissionsAsync()
+    .then(async (p) => {
+      if (p.status !== 'granted' || stopped) return;
+      sub = await Location.watchPositionAsync({ accuracy: Location.Accuracy.High, timeInterval: 1000, distanceInterval: 0 }, (loc) => {
+        const pt = toPoint(loc);
+        // standing still: a heartbeat every 15 s is plenty
+        if (lastSent && metres(lastSent, pt) < 3 && (pt.speed ?? 0) < 0.5 && pt.t - lastSent.t < 15_000) return;
+        lastSent = pt;
+        reportPoints([pt]).catch(() => undefined);
+      });
+      if (stopped) sub.remove();
+    })
+    .catch(() => undefined);
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+    sub?.remove();
+  };
+}
 
 export async function isBatterySaver(): Promise<boolean> {
   return (await AsyncStorage.getItem(SAVER_KEY)) === '1';
@@ -178,36 +254,63 @@ export async function requestPermissions(): Promise<PermissionState> {
 }
 
 /** Start (or restart with new settings) continuous background sharing. */
-export async function startSharing(restart = false): Promise<boolean> {
+export async function startSharing(restart = false, mode?: Mode): Promise<boolean> {
   const state = await getPermissionState();
   if (state === 'denied' || state === 'undetermined') return false;
   if (Platform.OS === 'web') return false;
 
   const started = await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK).catch(() => false);
   if (started && !restart) return true;
+  const m = mode ?? (await currentMode());
   if (started) await Location.stopLocationUpdatesAsync(LOCATION_TASK).catch(() => undefined);
+  await AsyncStorage.setItem(MODE_KEY, m).catch(() => undefined);
 
   const saver = await isBatterySaver();
   const android = Platform.OS === 'android';
+  await hideServiceNotification();
   await Location.startLocationUpdatesAsync(LOCATION_TASK, {
-    accuracy: saver ? Location.Accuracy.Balanced : Location.Accuracy.High,
+    accuracy: m === 'still' && saver ? Location.Accuracy.Balanced : Location.Accuracy.High,
     // Android: time-based wake-ups (also used to deliver alerts without Firebase);
     // stationary fixes are thinned before upload. iOS: distance-based.
-    distanceInterval: android ? 0 : saver ? 100 : 30,
-    timeInterval: saver ? 90_000 : 30_000,
-    deferredUpdatesInterval: android ? 0 : saver ? 120_000 : 0,
-    deferredUpdatesDistance: android ? 0 : saver ? 200 : 0,
+    distanceInterval: android ? 0 : m === 'live' ? 0 : m === 'active' ? 10 : saver ? 100 : 30,
+    timeInterval: m === 'still' && saver ? 90_000 : MODE_MS[m],
+    deferredUpdatesInterval: android ? 0 : saver && m === 'still' ? 120_000 : 0,
+    deferredUpdatesDistance: android ? 0 : saver && m === 'still' ? 200 : 0,
     activityType: Location.ActivityType.Other,
     pausesUpdatesAutomatically: false,
     showsBackgroundLocationIndicator: false,
     foregroundService: {
       notificationTitle: 'Family Hub',
-      notificationBody: 'Sharing your location with your family',
+      notificationBody: 'Location on',
       notificationColor: '#4F46E5',
       killServiceOnDestroy: false,
     },
   });
   return true;
+}
+
+/**
+ * Android needs a notification while it keeps location running in the
+ * background. Make it the quietest kind: no sound, no status-bar icon, tucked
+ * at the bottom of the shade.
+ */
+async function hideServiceNotification() {
+  if (Platform.OS !== 'android') return;
+  try {
+    const Notifications = await import('expo-notifications');
+    for (const id of ['com.familyhub.app', 'unversioned'].map((app) => `${app}:${LOCATION_TASK}`)) {
+      await Notifications.setNotificationChannelAsync(id, {
+        name: 'Location sharing',
+        description: 'Keeps your location up to date for your family',
+        importance: Notifications.AndroidImportance.MIN,
+        showBadge: false,
+        enableVibrate: false,
+        sound: null,
+      });
+    }
+  } catch {
+    // best effort
+  }
 }
 
 export async function stopSharing(): Promise<void> {

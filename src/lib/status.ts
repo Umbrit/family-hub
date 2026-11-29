@@ -14,11 +14,13 @@ export function memberStatus(m: Member, places: Place[], now = Date.now()): Memb
   const age = timeAgo(l.updated_at, now);
   const stale = now - new Date(l.updated_at).getTime() > STALE_MS;
   const act = activityOf(l);
-  if (act !== 'still' && !stale) {
+  const at = places.find((p) => p.id === l.place_id);
+  // inside a place's zone it's "At Home" even if they're pottering about; only real driving overrides it
+  const here = !!at && !(act === 'driving' && (l.speed ?? 0) >= 5);
+  if (act !== 'still' && !stale && !here) {
     const a = ACTIVITY[act];
     return { line: a.showSpeed ? `${a.label} · ${speed(l.speed)}` : a.label, tone: 'moving', icon: a.icon };
   }
-  const at = places.find((p) => p.id === l.place_id);
   if (at) return { line: `At ${at.name} · ${age}`, tone: stale ? 'muted' : 'ok', icon: 'location' };
   const near = nearestPlace(l.lat, l.lng, places);
   if (near && near.d < 1500) return { line: `Near ${near.place.name} · ${age}`, tone: stale ? 'muted' : 'ok', icon: stale ? 'time' : 'navigate' };

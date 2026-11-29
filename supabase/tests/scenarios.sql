@@ -279,6 +279,15 @@ select t_eq('stranger sees only own profile', (select count(*)::int from profile
 select t_as(t_id('Dad'));
 select t_eq('Dad sees all 4 family locations', (select count(*)::int from member_locations), 4);
 select t_eq('Dad sees family chat', (select count(*)::int from messages) > 0, true);
+-- live mode: phones speed up while a family member has the app open
+select t_eq('nobody watching at first', circle_watched(), false);
+select t_as(t_id('Mom'));
+select set_watching();
+select t_as(t_id('Dad'));
+select t_eq('Dad sees Mom watching', circle_watched(), true);
+select t_as(t_id('Mom'));
+select t_eq('your own watching does not count', circle_watched(), false);
+select t_as(t_id('Dad'));
 -- support inbox: report in the app → email to the developer → reply page → notification
 insert into feedback (kind, message, app_version, device) values ('bug', 'Map stays blank', 'Family Hub 1.1.0', 'Pixel 7 · Android 15');
 select t_eq('reporter sees own report', (select count(*)::int from feedback), 1);
