@@ -157,9 +157,24 @@ export default function MapScreen() {
     return chips;
   }, [members]);
 
+  // people inside a place sit at its centre (a few together fan out a little), no zone circles on the map
+  const snapped = useMemo(() => {
+    const out: Record<string, { lat: number; lng: number }> = {};
+    for (const p of places) {
+      const here = located.filter((m) => m.location?.place_id === p.id && !m.sharing_paused);
+      here.forEach((m, i) => {
+        if (here.length === 1) return void (out[m.id] = { lat: p.lat, lng: p.lng });
+        const a = (i / here.length) * 2 * Math.PI;
+        const r = 18; // metres
+        out[m.id] = { lat: p.lat + (r * Math.sin(a)) / 111_320, lng: p.lng + (r * Math.cos(a)) / (111_320 * Math.cos((p.lat * Math.PI) / 180)) };
+      });
+    }
+    return out;
+  }, [places, located]);
+
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }} onLayout={(e) => setScreenH(e.nativeEvent.layout.height)}>
-      <FamilyMap ref={map} style={StyleSheet.absoluteFill} places={places}>
+      <FamilyMap ref={map} style={StyleSheet.absoluteFill}>
         {places.map((p) => (
           <MapMarker key={`p-${p.id}`} coord={{ lat: p.lat, lng: p.lng }} onPress={() => router.push({ pathname: '/place/[id]', params: { id: p.id } })}>
             <View style={[styles.placePin, { backgroundColor: c.primary }]}>
@@ -170,6 +185,7 @@ export default function MapScreen() {
         {located.map((m) => (
           <MemberMarker
             key={m.id}
+            at={snapped[m.id]}
             member={m}
             stale={now - new Date(m.location!.updated_at).getTime() > STALE_MS}
             onPress={() => router.push({ pathname: '/member/[id]', params: { id: m.id } })}

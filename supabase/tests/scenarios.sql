@@ -188,6 +188,20 @@ select report_locations(jsonb_build_array(jsonb_build_object('lat', 40.02, 'lng'
 select t_eq('inaccurate fix ignored for places', (select count(*)::int from place_events
   where user_id = t_id('Ben') and status = 'pending'), 0);
 
+-- one far-away glitch fix, then back at the place: not a departure
+select t_report('Ben', array[[40.05, -75.0235, 0, 500]]);
+select t_eq('a single far fix is not leaving', (select count(*)::int from place_events where user_id = t_id('Ben') and status = 'pending'), 0);
+select t_eq('...and he still shows at the place', (select place_id is not null from member_locations where user_id = t_id('Ben')), true);
+select t_report('Ben', array[[40.0000, -75.0235, 0, 480]]);
+select t_eq('back at the place: still nothing', (select count(*)::int from place_events where user_id = t_id('Ben') and status = 'pending'), 0);
+-- genuinely gone: two fixes far outside, 40 s apart
+select t_report('Ben', array[[40.05, -75.0235, 0, 100], [40.0502, -75.0235, 0, 60]]);
+select t_eq('two far fixes over time is leaving', (select count(*)::int from place_events where user_id = t_id('Ben') and event_type = 'leave' and status = 'pending'), 1);
+delete from place_events where user_id = t_id('Ben');
+select t_clear();
+-- a phone going quiet changes nothing (nothing runs on silence)
+select t_eq('last spot kept without new fixes', (select count(*)::int from member_locations where user_id = t_id('Ben')), 1);
+
 -- ---------------------------------------------------------------- 8. pause sharing
 update profiles set sharing_paused = true where id = t_id('Ben');
 select t_report('Ben', array[[41, -76, 0, 600]]);

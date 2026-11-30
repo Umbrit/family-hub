@@ -6,13 +6,13 @@ import type { Member } from '@/lib/types';
 import { MapMarker } from './FamilyMap';
 import { Avatar } from './ui';
 
-function MemberMarkerBase({ member, onPress, stale }: { member: Member; onPress: () => void; stale: boolean }) {
+function MemberMarkerBase({ member, onPress, stale, at }: { member: Member; onPress: () => void; stale: boolean; at?: { lat: number; lng: number } }) {
   const l = member.location!;
   const lowBattery = l.battery != null && l.battery >= 0 && l.battery <= 0.15 && !l.is_charging;
   const act = activityOf(l);
-  const moving = act !== 'still' && !stale;
+  const moving = act !== 'still' && !stale && !at;
   return (
-    <MapMarker coord={{ lat: l.lat, lng: l.lng }} anchor="bottom">
+    <MapMarker coord={at ?? { lat: l.lat, lng: l.lng }} anchor="bottom">
       <Pressable onPress={onPress} accessibilityLabel={member.display_name} style={[styles.wrap, { opacity: stale ? 0.65 : 1 }]}>
         <View style={[styles.pin, { backgroundColor: member.avatar_color }]}>
           <Avatar name={member.display_name} color={member.avatar_color} size={40} ring="#fff" />

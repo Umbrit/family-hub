@@ -156,7 +156,6 @@ export default function MemberDetail() {
           ref={map}
           style={StyleSheet.absoluteFill}
           initial={loc ? { lat: loc.lat, lng: loc.lng, zoom: 14 } : undefined}
-          places={places}
           path={path}
           pathColor={m.avatar_color}
         >
