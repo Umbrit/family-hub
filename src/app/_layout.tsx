@@ -11,6 +11,7 @@ import { installCrashReporter, reportError } from '@/lib/crashReport';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ensureChannels, registerPushToken } from '@/lib/notifications';
 import { ServerSetup } from '@/components/ServerSetup';
+import { DeviceSwitch } from '@/components/DeviceSwitch';
 import { TourHost } from '@/components/Tour';
 import { UIHost } from '@/components/UIHost';
 import { showWhatsNewIfNeeded } from '@/lib/tour';
@@ -192,6 +193,7 @@ function Gate() {
         <Stack.Screen name="join" options={{ headerShown: false }} />
         <Stack.Screen name="reset-password" options={{ title: 'New password' }} />
       </Stack>
+      {onboarded && <DeviceSwitch />}
       {onboarded && <TourHost />}
     </>
   );

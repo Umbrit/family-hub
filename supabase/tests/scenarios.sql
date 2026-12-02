@@ -455,6 +455,40 @@ begin
 end $$;
 select t_clear();
 
+-- ---------------------------------------------------------------- 10c. two phones, one account
+reset role;
+select t_clear();
+delete from place_events;
+set role authenticated;
+select t_as(t_id('Dad'));
+select t_eq('first phone is active', device_status('dad-phone-1', 'Pixel 8')->>'state', 'active');
+select t_eq('second phone starts on standby', device_status('dad-phone-2', 'Galaxy S24')->>'state', 'standby');
+select t_eq('standby phone knows which phone is active', device_status('dad-phone-2')->>'active_label', 'Pixel 8');
+select t_eq('standby phone can''t share location',
+  report_locations(jsonb_build_array(jsonb_build_object('lat', 41.5, 'lng', -76.5, 'accuracy', 10, 't', extract(epoch from now()) * 1000)), null, null, 'dad-phone-2')->>'device', 'standby');
+select t_eq('...so Dad hasn''t moved', (select lat from member_locations where user_id = t_id('Dad')) < 41.4, true);
+-- one tap: the second phone (somewhere else entirely) takes over
+select use_this_device('dad-phone-2');
+select t_eq('second phone is now active', device_status('dad-phone-2')->>'state', 'active');
+select report_locations(jsonb_build_array(
+  jsonb_build_object('lat', 41.5, 'lng', -76.5, 'accuracy', 10, 'speed', 0, 't', extract(epoch from now() - interval '20 seconds') * 1000),
+  jsonb_build_object('lat', 41.5001, 'lng', -76.5, 'accuracy', 10, 'speed', 0, 't', extract(epoch from now()) * 1000)), null, null, 'dad-phone-2');
+select t_eq('Dad now shows where the second phone is', (select round(lat::numeric, 2) from member_locations where user_id = t_id('Dad')), 41.50);
+reset role;
+select t_eq('switching phones sends no alerts', (select count(*)::int from place_events where user_id = t_id('Dad')), 0);
+select t_eq('switching phones makes no journey', (select count(*)::int from trips where user_id = t_id('Dad') and started_at > now() - interval '1 minute'), 0);
+select t_eq('nobody notified', (select count(*)::int from notifications where data->>'user_id' = t_id('Dad')::text or data->'users' ? t_id('Dad')::text), 0);
+set role authenticated;
+select t_as(t_id('Dad'));
+select t_eq('old phone is now on standby', report_locations('[]'::jsonb, null, null, 'dad-phone-1')->>'device', 'standby');
+-- replace: the first phone takes over for good and the other is forgotten
+select use_this_device('dad-phone-1', true);
+select t_eq('replaced phone is told it was removed', device_status('dad-phone-2', null, true)->>'state', 'removed');
+select t_eq('only one phone left', (select count(*)::int from user_devices), 1);
+reset role;
+select t_clear();
+delete from place_events;
+
 -- ---------------------------------------------------------------- 11. leave / delete account
 select t_as(t_id('Ben'));
 select delete_account();

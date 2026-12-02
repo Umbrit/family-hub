@@ -14,6 +14,7 @@ import * as Battery from 'expo-battery';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
+import { deviceId, isStandby, markFromServer } from './device';
 import { deliverLocalNotifications } from './localAlerts';
 import { ensureServerConfig, supabase } from './supabase';
 
@@ -119,12 +120,21 @@ async function flushQueue(): Promise<void> {
   while (pending.length > 0) {
     const batch = pending.slice(0, 400);
     const power = await powerInfo();
-    const { error } = await supabase.rpc('report_locations', {
+    const { data: res, error } = await supabase.rpc('report_locations', {
       p_points: batch,
       p_battery: power.level,
       p_charging: power.charging,
+      p_device: await deviceId(),
     });
     if (error) return; // keep queued; retried with the next location update
+    const dev = (res as { device?: string } | null)?.device;
+    if (dev === 'standby' || dev === 'removed') {
+      // another phone on this account is the active one: this one goes quiet
+      await AsyncStorage.removeItem(QUEUE_KEY).catch(() => undefined);
+      markFromServer(dev);
+      await stopSharing().catch(() => undefined);
+      return;
+    }
     const sentMax = batch[batch.length - 1].t;
     pending = await withQueueLock(async () => {
       const rest = (await readQueue()).filter((p) => p.t > sentMax);
@@ -205,9 +215,9 @@ export function startLiveWatch(): () => void {
   const ping = () => supabase.rpc('set_watching').then(() => undefined, () => undefined);
   ping();
   const timer = setInterval(ping, 20_000);
-  Location.getForegroundPermissionsAsync()
-    .then(async (p) => {
-      if (p.status !== 'granted' || stopped) return;
+  Promise.all([Location.getForegroundPermissionsAsync(), isStandby()])
+    .then(async ([p, standby]) => {
+      if (p.status !== 'granted' || stopped || standby) return;
       sub = await Location.watchPositionAsync({ accuracy: Location.Accuracy.High, timeInterval: 1000, distanceInterval: 0 }, (loc) => {
         const pt = toPoint(loc);
         // standing still: a heartbeat every 15 s is plenty
@@ -258,6 +268,10 @@ export async function startSharing(restart = false, mode?: Mode): Promise<boolea
   const state = await getPermissionState();
   if (state === 'denied' || state === 'undetermined') return false;
   if (Platform.OS === 'web') return false;
+  if (await isStandby()) {
+    await stopSharing().catch(() => undefined);
+    return false;
+  }
 
   const started = await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK).catch(() => false);
   if (started && !restart) return true;
@@ -322,7 +336,7 @@ export async function stopSharing(): Promise<void> {
 /** One immediate fix (used on app open, pull-to-refresh, SOS and check-in). */
 export async function getAndReportNow(): Promise<Location.LocationObject | null> {
   const fg = await Location.getForegroundPermissionsAsync();
-  if (fg.status !== 'granted') return null;
+  if (fg.status !== 'granted' || (await isStandby())) return null;
   try {
     const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
     await reportPoints([toPoint(loc)]);

@@ -200,7 +200,9 @@ const rpcs: Record<string, (a: any) => any> = {
     return c;
   },
   join_circle: () => null,
-  report_locations: () => ({ accepted: 1 }),
+  report_locations: () => ({ accepted: 1, device: 'active' }),
+  device_status: () => ({ state: (globalThis as any).__FH_DEVICE ?? 'active', new: false, active_label: 'Pixel 8' }),
+  use_this_device: () => { (globalThis as any).__FH_DEVICE = 'active'; return null; },
 };
 
 export const supabase: any = {
