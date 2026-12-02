@@ -12,7 +12,6 @@ import { CheckInModal, SosModal } from '@/components/SafetySheets';
 import { Avatar, BatteryBadge, IconButton, PillButton, type IconName } from '@/components/ui';
 import { TourTarget } from '@/components/Tour';
 import { ACTIVITY, activityOf } from '@/lib/activity';
-import { distance, haversine } from '@/lib/format';
 import { getAndReportNow } from '@/lib/location';
 import { memberStatus, STALE_MS } from '@/lib/status';
 import { supabase } from '@/lib/supabase';
@@ -300,8 +299,6 @@ function PersonRow({ m, isMe, me, now, places }: { m: Member; isMe: boolean; me?
   const stale = !l || now - new Date(l.updated_at).getTime() > STALE_MS || m.sharing_paused;
   const tone = st.tone === 'moving' ? c.primary : l?.place_id && !stale ? c.accent : c.textMuted;
   const icon: IconName = st.icon;
-  const away =
-    !isMe && me?.location && l && !m.sharing_paused ? distance(haversine(me.location.lat, me.location.lng, l.lat, l.lng)) : null;
 
   return (
     <Pressable
@@ -336,7 +333,6 @@ function PersonRow({ m, isMe, me, now, places }: { m: Member; isMe: boolean; me?
       </View>
       <View style={{ alignItems: 'flex-end', gap: 4, marginLeft: 8 }}>
         <BatteryBadge level={l?.battery} charging={l?.is_charging} />
-        {!!away && <Text style={{ color: c.textMuted, fontSize: 12 }}>{away}</Text>}
       </View>
     </Pressable>
   );

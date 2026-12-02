@@ -8,8 +8,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 
 export type TourStep = {
-  /** TourTarget id to point at */
-  target: string;
+  /** TourTarget id to point at (none = a plain card in the middle) */
+  target?: string;
   text: string;
   /** screen to open first (may use the family's data) */
   route?: (ctx: { otherMemberId?: string }) => string;
@@ -30,6 +30,22 @@ export const RELEASES: Release[] = [
       { target: 'person-row', route: () => '/(tabs)', text: 'Hold down on someone’s name to open their profile.' },
       { target: 'member-menu', route: ({ otherMemberId }) => (otherMemberId ? `/member/${otherMemberId}` : '/(tabs)'), text: 'Tap ⋮ and choose Change name, e.g. “Mum”.' },
       { target: 'settings-location', route: () => '/(tabs)/settings', text: 'Tap here any time to turn location on. No need to dig through phone settings.' },
+    ],
+  },
+  {
+    id: '2026-12-02-flights',
+    title: 'What’s new',
+    points: [
+      { icon: 'airplane', text: 'Flight mode: family get told when you take off and land' },
+      { icon: 'chatbubble-ellipses', text: 'Quick messages in chat: “On my way”, “Running late” and more' },
+      { icon: 'phone-portrait', text: 'Menu bar moved up, clear of your phone’s buttons' },
+    ],
+    steps: [
+      {
+        route: () => '/(tabs)',
+        text: 'Flying? Nothing to switch on. Family Hub spots the flight by itself and tells your family when you take off and land, even if your phone was in airplane mode.',
+      },
+      { target: 'quick-messages', route: () => '/(tabs)/chat', text: 'Tap a quick message to send it to the family straight away.' },
     ],
   },
 ];

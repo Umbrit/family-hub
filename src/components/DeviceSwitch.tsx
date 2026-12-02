@@ -71,7 +71,7 @@ export function DeviceSwitch() {
       </Sheet>
 
       {state === 'standby' && !askChoice && (
-        <View pointerEvents="box-none" style={[styles.wrap, { bottom: insets.bottom + 74 }]}>
+        <View pointerEvents="box-none" style={[styles.wrap, { bottom: Math.max(insets.bottom, 8) + 6 + 68 }]}>
           <Pressable
             onPress={() => take(false)}
             disabled={busy}

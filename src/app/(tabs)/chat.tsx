@@ -1,10 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
 import { useCallback, useEffect, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, KeyboardAvoidingView, ScrollView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { CheckInModal } from '@/components/SafetySheets';
 import { Avatar, Empty, IconButton, PillButton, ScreenHeader } from '@/components/ui';
+import { TourTarget } from '@/components/Tour';
 import { clockTime, dayLabel } from '@/lib/format';
 import { errorMessage, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
@@ -15,6 +17,9 @@ import { useFamily } from '@/state/family';
 
 const PAGE = 50;
 const GROUP_MS = 5 * 60 * 1000;
+
+/** one-tap messages, like Life360's */
+const QUICK = ['On my way 🚗', 'Running late ⏰', 'Just arrived 👍', 'Call me 📞', 'Can you pick me up?', 'Leaving now', 'Love you ❤️'];
 
 export default function Chat() {
   const c = useColors();
@@ -51,7 +56,11 @@ export default function Chat() {
 
   const loadOlder = async () => {
     if (!circle || !more || msgs.length === 0) return;
-    let q = supabase.from('messages').select('*').eq('circle_id', circle.id).lt('created_at', msgs[msgs.length - 1].created_at);
+    let q = supabase
+      .from('messages')
+      .select('*')
+      .eq('circle_id', circle.id)
+      .lt('created_at', msgs[msgs.length - 1].created_at);
     if (clearedAt) q = q.gt('created_at', clearedAt);
     const { data } = await q.order('created_at', { ascending: false }).limit(PAGE);
     setMsgs((m) => [...m, ...((data ?? []) as Message[])]);
@@ -63,10 +72,14 @@ export default function Chat() {
     if (!circle) return;
     const ch = supabase
       .channel(`chat-${circle.id}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `circle_id=eq.${circle.id}` }, (p: { new: Message }) => {
-        const m = p.new;
-        setMsgs((prev) => (prev.some((x) => x.id === m.id) ? prev : [m, ...prev]));
-      })
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'messages', filter: `circle_id=eq.${circle.id}` },
+        (p: { new: Message }) => {
+          const m = p.new;
+          setMsgs((prev) => (prev.some((x) => x.id === m.id) ? prev : [m, ...prev]));
+        },
+      )
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'messages' }, (p: { old: { id?: string } }) => {
         const gone = p.old?.id;
         if (gone) setMsgs((prev) => prev.filter((x) => x.id !== gone));
@@ -77,13 +90,18 @@ export default function Chat() {
     };
   }, [circle, load]);
 
-  const send = async () => {
-    const body = text.trim();
+  const send = async (quick?: string) => {
+    const body = (quick ?? text).trim();
     if (!body || !circle || !session) return;
-    setText('');
-    const { data, error } = await supabase.from('messages').insert({ circle_id: circle.id, user_id: session.user.id, body }).select().single();
+    if (quick) Haptics.selectionAsync().catch(() => undefined);
+    else setText('');
+    const { data, error } = await supabase
+      .from('messages')
+      .insert({ circle_id: circle.id, user_id: session.user.id, body })
+      .select()
+      .single();
     if (error) {
-      setText(body);
+      if (!quick) setText(body);
       return ui.error('Message not sent', errorMessage(error));
     }
     setMsgs((prev) => (prev.some((x) => x.id === data.id) ? prev : [data as Message, ...prev]));
@@ -92,7 +110,9 @@ export default function Chat() {
   const openMap = (m: Message) => {
     if (m.lat == null || m.lng == null) return;
     const url = Platform.OS === 'ios' ? `maps:?q=${m.lat},${m.lng}` : `geo:${m.lat},${m.lng}?q=${m.lat},${m.lng}`;
-    Linking.openURL(url).catch(() => Linking.openURL(`https://www.openstreetmap.org/?mlat=${m.lat}&mlon=${m.lng}#map=17/${m.lat}/${m.lng}`));
+    Linking.openURL(url).catch(() =>
+      Linking.openURL(`https://www.openstreetmap.org/?mlat=${m.lat}&mlon=${m.lng}#map=17/${m.lat}/${m.lng}`),
+    );
   };
 
   const plain = (m?: Message) => !!m && m.kind === 'text';
@@ -101,7 +121,11 @@ export default function Chat() {
     const canDelete = m.user_id === session?.user.id || isAdmin;
     const options: ActionOption[] = [{ label: 'Copy text', icon: 'copy' }];
     if (canDelete) options.push({ label: 'Delete message', icon: 'trash', destructive: true });
-    const i = await ui.actions({ title: m.kind === 'text' ? 'Message' : m.kind === 'sos' ? 'SOS alert' : m.kind === 'checkin' ? 'Check-in' : 'Note', message: m.body.slice(0, 120), options });
+    const i = await ui.actions({
+      title: m.kind === 'text' ? 'Message' : m.kind === 'sos' ? 'SOS alert' : m.kind === 'checkin' ? 'Check-in' : 'Note',
+      message: m.body.slice(0, 120),
+      options,
+    });
     if (i === 0) {
       await Clipboard.setStringAsync(m.body);
       ui.toast('Copied');
@@ -123,7 +147,8 @@ export default function Chat() {
   const chatMenu = async () => {
     if (!circle) return;
     const options: ActionOption[] = [{ label: 'Clear chat for me', icon: 'eye-off', hint: 'Hides earlier messages on your account only' }];
-    if (isAdmin) options.push({ label: 'Clear chat for everyone', icon: 'trash', hint: 'Deletes every message in this circle', destructive: true });
+    if (isAdmin)
+      options.push({ label: 'Clear chat for everyone', icon: 'trash', hint: 'Deletes every message in this circle', destructive: true });
     const i = await ui.actions({ title: `${circle.name} chat`, options });
     if (i === 0) {
       const ok = await ui.confirm({
@@ -171,7 +196,11 @@ export default function Chat() {
             <Empty
               icon="chatbubbles"
               title="Say hello 👋"
-              body={clearedAt ? 'You cleared this chat. New messages will show up here.' : 'Messages, check-ins and SOS alerts for your circle show up here.'}
+              body={
+                clearedAt
+                  ? 'You cleared this chat. New messages will show up here.'
+                  : 'Messages, check-ins and SOS alerts for your circle show up here.'
+              }
             />
           </View>
         ) : (
@@ -188,9 +217,14 @@ export default function Chat() {
               const newer = msgs[index - 1];
               const newDay = !older || dayLabel(older.created_at) !== dayLabel(m.created_at);
               const groupedWithOlder =
-                !newDay && plain(older) && older.user_id === m.user_id && new Date(m.created_at).getTime() - new Date(older.created_at).getTime() < GROUP_MS;
+                !newDay &&
+                plain(older) &&
+                older.user_id === m.user_id &&
+                new Date(m.created_at).getTime() - new Date(older.created_at).getTime() < GROUP_MS;
               const groupedWithNewer =
-                plain(newer) && newer!.user_id === m.user_id && dayLabel(newer!.created_at) === dayLabel(m.created_at) &&
+                plain(newer) &&
+                newer!.user_id === m.user_id &&
+                dayLabel(newer!.created_at) === dayLabel(m.created_at) &&
                 new Date(newer!.created_at).getTime() - new Date(m.created_at).getTime() < GROUP_MS;
               const day = newDay ? (
                 <View style={styles.dayWrap}>
@@ -242,7 +276,9 @@ export default function Chat() {
                   <View style={[styles.msgRow, { justifyContent: mine ? 'flex-end' : 'flex-start', marginTop: groupedWithOlder ? 2 : 10 }]}>
                     {!mine && (
                       <View style={{ width: 30 }}>
-                        {!groupedWithNewer && <Avatar name={author?.display_name ?? '?'} color={author?.avatar_color ?? '#999'} size={30} />}
+                        {!groupedWithNewer && (
+                          <Avatar name={author?.display_name ?? '?'} color={author?.avatar_color ?? '#999'} size={30} />
+                        )}
                       </View>
                     )}
                     <Pressable
@@ -263,7 +299,14 @@ export default function Chat() {
                       )}
                       <Text style={{ color: mine ? '#fff' : c.text, fontSize: 16, lineHeight: 21 }}>{m.body}</Text>
                       {!groupedWithNewer && (
-                        <Text style={{ color: mine ? 'rgba(255,255,255,0.75)' : c.textMuted, fontSize: 11, marginTop: 3, alignSelf: 'flex-end' }}>
+                        <Text
+                          style={{
+                            color: mine ? 'rgba(255,255,255,0.75)' : c.textMuted,
+                            fontSize: 11,
+                            marginTop: 3,
+                            alignSelf: 'flex-end',
+                          }}
+                        >
                           {clockTime(m.created_at)}
                         </Text>
                       )}
@@ -275,6 +318,27 @@ export default function Chat() {
           />
         )}
         <View style={[styles.composer, { backgroundColor: c.bg }]}>
+          {!text && (
+            <TourTarget id="quick-messages">
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={styles.quickRow}
+              >
+                {QUICK.map((q) => (
+                  <Pressable
+                    key={q}
+                    onPress={() => send(q)}
+                    accessibilityLabel={`Send: ${q}`}
+                    style={({ pressed }) => [styles.quick, { backgroundColor: c.card, borderColor: c.border, opacity: pressed ? 0.6 : 1 }]}
+                  >
+                    <Text style={{ color: c.text, fontSize: 14, fontWeight: '600' }}>{q}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </TourTarget>
+          )}
           <View style={[styles.inputWrap, { backgroundColor: c.card, borderColor: c.border }]}>
             <TextInput
               value={text}
@@ -286,7 +350,7 @@ export default function Chat() {
               style={[styles.input, { color: c.text }]}
             />
             <Pressable
-              onPress={send}
+              onPress={() => send()}
               disabled={!text.trim()}
               accessibilityLabel="Send"
               style={[styles.send, { backgroundColor: text.trim() ? c.primary : c.input }]}
@@ -310,7 +374,17 @@ const styles = StyleSheet.create({
   msgRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   bubble: { maxWidth: '78%', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 9 },
   composer: { paddingHorizontal: 12, paddingTop: 6, paddingBottom: 10 },
-  inputWrap: { flexDirection: 'row', alignItems: 'flex-end', borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, paddingLeft: 16, paddingRight: 5, paddingVertical: 5 },
+  quickRow: { gap: 8, paddingBottom: 8 },
+  quick: { paddingHorizontal: 14, height: 36, borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, justifyContent: 'center' },
+  inputWrap: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    borderRadius: 24,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingLeft: 16,
+    paddingRight: 5,
+    paddingVertical: 5,
+  },
   input: { flex: 1, minHeight: 38, maxHeight: 120, fontSize: 16, paddingTop: 9, paddingBottom: 9 },
   send: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', marginLeft: 6 },
 });

@@ -489,6 +489,35 @@ reset role;
 select t_clear();
 delete from place_events;
 
+-- ---------------------------------------------------------------- 10d. flights
+select t_clear();
+delete from place_events;
+-- Grandma flies (phone online): taxi at the airport, then 230 m/s
+select t_report('Grandma', array[[39.87, -75.24, 0, 1800], [39.87, -75.2405, 5, 1700], [40.3, -75.0, 230, 1500], [40.6, -74.8, 230, 1440]]);
+select t_eq('take-off detected', (select in_air from flight_state where user_id = t_id('Grandma')), true);
+select t_eq('shown as flying', (select activity from member_locations where user_id = t_id('Grandma')), 'flying');
+select t_eq('a GPS glitch earlier (Ben) was not a flight', (select count(*)::int from trips where user_id = t_id('Ben') and mode = 'fly') + (select count(*)::int from flight_state where user_id = t_id('Ben') and in_air), 0);
+select t_eq('family told she took off', (select count(*)::int from notifications where kind = 'flight' and title like '%took off%'), (select count(*)::int - 1 from circle_members where circle_id = (select circle_id from circle_members where user_id = t_id('Grandma') limit 1)));
+select t_eq('a plane is not a drive', (select count(*)::int from notifications where kind = 'drive'), 0);
+select t_report('Grandma', array[[42.0, -73.0, 230, 900], [42.36, -71.01, 10, 600], [42.3605, -71.0101, 3, 450], [42.361, -71.0102, 0, 300]]);
+select t_eq('landed', (select in_air from flight_state where user_id = t_id('Grandma')), false);
+select t_eq('family told she landed', (select count(*)::int from notifications where kind = 'flight' and title like '%has landed%'), (select count(*)::int - 1 from circle_members where circle_id = (select circle_id from circle_members where user_id = t_id('Grandma') limit 1)));
+select t_eq('flight saved as one journey', (select count(*)::int from trips where user_id = t_id('Grandma') and mode = 'fly'), 1);
+select t_eq('no stray drives from the flight', (select count(*)::int from trips where user_id = t_id('Grandma') and mode <> 'fly'), 0);
+select t_eq('back to still after landing', (select activity from member_locations where user_id = t_id('Grandma')), 'still');
+select t_eq('still no drive alerts', (select count(*)::int from notifications where kind = 'drive'), 0);
+-- phone off the whole way: London, then New York three hours later
+select t_as(t_user('Traveller'));
+select t_report('Traveller', array[[51.47, -0.45, 0, 10800]]);
+select t_report('Traveller', array[[40.64, -73.78, 0, 60]]);
+select t_eq('a flight with the phone off is recognised', (select count(*)::int from trips where user_id = t_id('Traveller') and mode = 'fly'), 1);
+select t_eq('...and not as a 5,500 km drive', (select count(*)::int from trips where user_id = t_id('Traveller') and mode <> 'fly'), 0);
+-- a fast motorway drive is not a flight
+select t_report('Mom', array[[40.0, -75.0, 33, 400], [40.02, -75.0, 34, 340]]);
+select t_eq('fast driving is not flying', (select count(*)::int from flight_state where user_id = t_id('Mom') and in_air), 0);
+select t_clear();
+delete from place_events;
+
 -- ---------------------------------------------------------------- 11. leave / delete account
 select t_as(t_id('Ben'));
 select delete_account();

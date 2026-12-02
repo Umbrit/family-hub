@@ -23,7 +23,7 @@ export type MemberLocation = {
   is_charging: boolean | null;
   is_driving: boolean;
   /** live transport mode (server-detected); older rows may not have it */
-  activity?: 'still' | 'walking' | 'running' | 'cycling' | 'driving';
+  activity?: 'still' | 'walking' | 'running' | 'cycling' | 'driving' | 'flying';
   place_id: string | null;
   updated_at: string;
 };
@@ -61,7 +61,7 @@ export type Trip = {
   distance_m: number;
   max_speed: number;
   passengers: string[];
-  mode?: 'walk' | 'run' | 'cycle' | 'drive';
+  mode?: 'walk' | 'run' | 'cycle' | 'drive' | 'fly';
 };
 
 export type PlaceEvent = {

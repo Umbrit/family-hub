@@ -9,7 +9,7 @@ import { RenameSheet } from '@/components/RenameSheet';
 import { TourTarget } from '@/components/Tour';
 import { Avatar, BatteryBadge, Chip, Empty, SectionTitle, type IconName } from '@/components/ui';
 import { TRIP_MODE, tripMode } from '@/lib/activity';
-import { clockTime, dayLabel, distance, duration, joinNames, speed, timeAgo } from '@/lib/format';
+import { clockTime, dayLabel, distance, duration, haversine, joinNames, speed, timeAgo } from '@/lib/format';
 import { memberStatus } from '@/lib/status';
 import { errorMessage, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
@@ -37,6 +37,7 @@ export default function MemberDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { session } = useAuth();
   const { memberById, places, placeById } = useFamily();
+  const meLoc = memberById(session?.user.id)?.location;
   const m = memberById(id);
   const map = useRef<FamilyMapRef>(null);
   const [day, setDay] = useState(0);
@@ -180,9 +181,9 @@ export default function MemberDetail() {
               <Text style={{ color: status?.tone === 'moving' ? c.primary : c.textMuted, marginTop: 2, fontWeight: '600' }} numberOfLines={1}>
                 {status?.line}
               </Text>
-              {!!address && (
+              {(!!address || (!isMe && meLoc && loc)) && (
                 <Text style={{ color: c.textMuted, fontSize: 13, marginTop: 2 }} numberOfLines={1}>
-                  {address}
+                  {[!isMe && meLoc && loc ? `${distance(haversine(meLoc.lat, meLoc.lng, loc.lat, loc.lng))} away` : null, address].filter(Boolean).join(' · ')}
                 </Text>
               )}
             </View>

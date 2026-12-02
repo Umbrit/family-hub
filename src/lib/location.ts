@@ -23,12 +23,14 @@ const QUEUE_KEY = 'fh.locationQueue.v1';
 const SAVER_KEY = 'fh.batterySaver';
 const MAX_QUEUE = 2000;
 const LAST_KEPT_KEY = 'fh.lastKept.v1';
+// when uploads started failing (no signal / airplane mode): extra evidence of a flight
+const OFFLINE_KEY = 'fh.offlineSince.v1';
 // While stationary, upload a heartbeat this often (Android wakes us every 30 s
 // so alerts can be delivered without Firebase; we don't need every fix).
 const HEARTBEAT_MS = 4 * 60 * 1000;
 const MIN_MOVE_M = 20;
 
-type Point = { lat: number; lng: number; accuracy: number | null; speed: number | null; heading: number | null; t: number };
+type Point = { lat: number; lng: number; accuracy: number | null; speed: number | null; heading: number | null; alt?: number | null; t: number };
 
 function toPoint(l: Location.LocationObject): Point {
   return {
@@ -37,6 +39,7 @@ function toPoint(l: Location.LocationObject): Point {
     accuracy: l.coords.accuracy ?? null,
     speed: l.coords.speed != null && l.coords.speed >= 0 ? l.coords.speed : null,
     heading: l.coords.heading != null && l.coords.heading >= 0 ? l.coords.heading : null,
+    alt: l.coords.altitude ?? null,
     t: l.timestamp,
   };
 }
@@ -125,8 +128,14 @@ async function flushQueue(): Promise<void> {
       p_battery: power.level,
       p_charging: power.charging,
       p_device: await deviceId(),
+      p_offline_since: (await AsyncStorage.getItem(OFFLINE_KEY).catch(() => null)) ?? null,
     });
-    if (error) return; // keep queued; retried with the next location update
+    if (error) {
+      // keep queued; retried with the next location update
+      if (!(await AsyncStorage.getItem(OFFLINE_KEY).catch(() => null))) await AsyncStorage.setItem(OFFLINE_KEY, new Date().toISOString()).catch(() => undefined);
+      return;
+    }
+    await AsyncStorage.removeItem(OFFLINE_KEY).catch(() => undefined);
     const dev = (res as { device?: string } | null)?.device;
     if (dev === 'standby' || dev === 'removed') {
       // another phone on this account is the active one: this one goes quiet

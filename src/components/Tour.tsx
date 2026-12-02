@@ -63,7 +63,7 @@ export function TourHost() {
     }
     let tries = 0;
     const find = () => {
-      if (dead) return;
+      if (dead || !s.target) return;
       const v = targets.get(s.target);
       if (v)
         v.measureInWindow((x, y, w, h) => {

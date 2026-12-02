@@ -16,7 +16,7 @@ export function memberStatus(m: Member, places: Place[], now = Date.now()): Memb
   const act = activityOf(l);
   const at = places.find((p) => p.id === l.place_id);
   // inside a place's zone it's "At Home" even if they're pottering about; only real driving overrides it
-  const here = !!at && !(act === 'driving' && (l.speed ?? 0) >= 5);
+  const here = !!at && act !== 'flying' && !(act === 'driving' && (l.speed ?? 0) >= 5);
   if (act !== 'still' && !stale && !here) {
     const a = ACTIVITY[act];
     return { line: a.showSpeed ? `${a.label} · ${speed(l.speed)}` : a.label, tone: 'moving', icon: a.icon };
