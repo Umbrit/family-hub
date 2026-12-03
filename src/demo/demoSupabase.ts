@@ -89,6 +89,9 @@ const db: Record<string, Row[]> = {
   push_tokens: [],
   client_errors: [],
   member_nicknames: [],
+  eta_watches: [
+    { id: 'eta1', circle_id: 'c-fam', subject_id: 'u-dad', created_by: ME, dest_name: 'Home', dest_lat: 51.4615, dest_lng: -0.304, place_id: 'p-home', active: true, eta_seconds: 1140, distance_m: 9400, route: [[-0.2632, 51.4795], [-0.27, 51.475], [-0.285, 51.468], [-0.296, 51.463], [-0.304, 51.4615]], computed_at: new Date().toISOString(), arrived_at: null, created_at: ago(5) },
+  ],
   feedback: [
     { id: 1, user_id: ME, kind: 'bug', message: 'The map stayed on the US when I added a new place', status: 'fixed', created_at: ago(1500), updated_at: ago(90) },
     { id: 2, user_id: ME, kind: 'idea', message: 'Could it remind someone if they forget to check in after school?', status: 'looking', created_at: ago(300), updated_at: ago(45) },

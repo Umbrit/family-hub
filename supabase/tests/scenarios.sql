@@ -518,6 +518,32 @@ select t_eq('fast driving is not flying', (select count(*)::int from flight_stat
 select t_clear();
 delete from place_events;
 
+-- ---------------------------------------------------------------- 10e. live ETA
+select t_clear();
+set role authenticated;
+select t_as(t_id('Mom'));
+insert into eta_watches (circle_id, subject_id, dest_name, dest_lat, dest_lng)
+values ((select id from circles where name = 'The Smiths'), t_id('Dad'), 'Train station', 40.10, -75.10);
+select t_eq('ETA set', (select count(*)::int from eta_watches where active), 1);
+select t_as(t_id('Ava'));
+select t_eq('the family sees it', (select dest_name from eta_watches where active), 'Train station');
+update eta_watches set eta_seconds = 600, distance_m = 8000, computed_at = now() where active;
+select t_eq('anyone in the family can refresh the number', (select eta_seconds from eta_watches where active), 600);
+select t_as(t_id('Stranger'));
+select t_eq('outsiders don''t', (select count(*)::int from eta_watches), 0);
+do $$ begin
+  insert into eta_watches (circle_id, subject_id, dest_name, dest_lat, dest_lng)
+  values ((select id from circles where name = 'The Smiths'), t_id('Dad'), 'x', 1, 1);
+  raise exception 'FAIL: outsider set an ETA';
+exception when insufficient_privilege then raise notice 'ok  outsiders can''t set ETAs';
+end $$;
+reset role;
+select t_report('Dad', array[[40.0999, -75.1001, 0, 30]]);
+select t_eq('arrival ends the ETA', (select arrived_at is not null and not active from eta_watches order by created_at desc limit 1), true);
+select t_eq('whoever set it is told', (select title from notifications where kind = 'eta' and user_id = t_id('Mom')), 'Dad has arrived');
+select t_clear();
+delete from place_events;
+
 -- ---------------------------------------------------------------- 11. leave / delete account
 select t_as(t_id('Ben'));
 select delete_account();

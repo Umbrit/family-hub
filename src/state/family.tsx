@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEtaEngine } from '@/lib/eta';
 import { supabase } from '@/lib/supabase';
 import type { Circle, CircleMember, Member, MemberLocation, Place, Profile } from '@/lib/types';
 import { useAuth } from './auth';
@@ -179,6 +180,8 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
         }),
     [memberRows, profiles, locations, nicks],
   );
+
+  useEtaEngine(activeId, locations);
 
   const circle = circles.find((c) => c.id === activeId) ?? null;
   const isAdmin = memberRows.some((r) => r.user_id === uid && r.role === 'admin');

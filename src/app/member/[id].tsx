@@ -5,11 +5,13 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { FamilyMap, MapMarker, type FamilyMapRef } from '@/components/FamilyMap';
+import { EtaSheet } from '@/components/EtaSheet';
 import { RenameSheet } from '@/components/RenameSheet';
 import { TourTarget } from '@/components/Tour';
 import { Avatar, BatteryBadge, Chip, Empty, SectionTitle, type IconName } from '@/components/ui';
 import { TRIP_MODE, tripMode } from '@/lib/activity';
 import { clockTime, dayLabel, distance, duration, haversine, joinNames, speed, timeAgo } from '@/lib/format';
+import { etaFor, etaText, stopEta, useEtaWatches } from '@/lib/eta';
 import { memberStatus } from '@/lib/status';
 import { errorMessage, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
@@ -48,6 +50,8 @@ export default function MemberDetail() {
   const [address, setAddress] = useState<string | null>(null);
   const [pinging, setPinging] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [etaPick, setEtaPick] = useState(false);
+  const eta = etaFor(useEtaWatches(), id);
   const isMe = id === session?.user.id;
 
   const loc = m?.location;
@@ -152,6 +156,7 @@ export default function MemberDetail() {
         }}
       />
       <RenameSheet memberId={renaming ? m.id : null} onClose={() => setRenaming(false)} />
+      <EtaSheet subjectId={etaPick ? m.id : null} onClose={() => setEtaPick(false)} />
       <View style={{ height: 290 }}>
         <FamilyMap
           ref={map}
@@ -159,7 +164,15 @@ export default function MemberDetail() {
           initial={loc ? { lat: loc.lat, lng: loc.lng, zoom: 14 } : undefined}
           path={path}
           pathColor={m.avatar_color}
+          route={eta?.route?.map(([lng, lat]) => ({ lat, lng }))}
         >
+          {eta ? (
+            <MapMarker coord={{ lat: eta.dest_lat, lng: eta.dest_lng }} anchor="bottom">
+              <View style={[styles.flag, { backgroundColor: c.primary }]}>
+                <Ionicons name="flag" size={16} color="#fff" />
+              </View>
+            </MapMarker>
+          ) : undefined}
           {loc && day === 0 ? (
             <MapMarker coord={{ lat: loc.lat, lng: loc.lng }}>
               <Avatar name={m.display_name} color={m.avatar_color} size={38} ring="#fff" />
@@ -190,14 +203,52 @@ export default function MemberDetail() {
             <BatteryBadge level={loc?.battery} charging={loc?.is_charging} />
           </View>
 
-          {!isMe && (
+          {!isMe ? (
             <View style={styles.actions}>
               <Action icon="hand-left" label="Ask to check in" onPress={ping} busy={pinging} />
+              <View style={{ flex: 1, maxWidth: 96 }}>
+                <TourTarget id="eta-button">
+                  <Action icon="time" label="Live ETA" onPress={() => setEtaPick(true)} disabled={!loc} />
+                </TourTarget>
+              </View>
               <Action icon="navigate" label="Directions" onPress={directions} disabled={!loc} />
               <Action icon="chatbubbles" label="Message" onPress={() => router.push('/(tabs)/chat')} />
             </View>
+          ) : (
+            !eta && (
+              <View style={styles.actions}>
+                <Action icon="time" label="Share my ETA" onPress={() => setEtaPick(true)} disabled={!loc} />
+              </View>
+            )
           )}
         </View>
+
+        {eta && (
+          <View style={[styles.eta, { backgroundColor: c.card }]}>
+            <View style={[styles.etaIcon, { backgroundColor: c.primary }]}>
+              <Ionicons name="flag" size={20} color="#fff" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: c.textMuted, fontSize: 13, fontWeight: '600' }} numberOfLines={1}>
+                Heading to {eta.dest_name}
+              </Text>
+              {eta.eta_seconds != null ? (
+                <>
+                  <Text style={{ color: c.text, fontSize: 24, fontWeight: '800', letterSpacing: -0.4 }}>{etaText(eta.eta_seconds)}</Text>
+                  <Text style={{ color: c.textMuted, fontSize: 13 }}>
+                    Arrives about {clockTime(new Date(new Date(eta.computed_at ?? eta.created_at).getTime() + eta.eta_seconds * 1000).toISOString())}
+                    {eta.distance_m != null ? ` · ${distance(eta.distance_m)}` : ''}
+                  </Text>
+                </>
+              ) : (
+                <Text style={{ color: c.text, fontSize: 17, fontWeight: '700', marginTop: 2 }}>Working it out…</Text>
+              )}
+            </View>
+            <Pressable onPress={() => stopEta(eta.id)} hitSlop={8} accessibilityLabel="Stop ETA" style={[styles.etaStop, { backgroundColor: c.input }]}>
+              <Text style={{ color: c.text, fontWeight: '700', fontSize: 13 }}>Stop</Text>
+            </Pressable>
+          </View>
+        )}
 
         {loc && (
           <View style={styles.stats}>
@@ -275,10 +326,14 @@ function Stat({ icon, label, value }: { icon: IconName; label: string; value: st
 }
 
 const styles = StyleSheet.create({
+  eta: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20, marginTop: 12 },
+  etaIcon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  etaStop: { paddingHorizontal: 14, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  flag: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: '#fff' },
   hero: { borderRadius: 24, padding: 16, marginTop: -28, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 16, shadowOffset: { width: 0, height: 4 }, elevation: 4 },
   ring: { borderWidth: 3, borderRadius: 34, padding: 2 },
   actions: { flexDirection: 'row', justifyContent: 'space-around', marginTop: 16 },
-  action: { alignItems: 'center', gap: 6, width: 96 },
+  action: { alignItems: 'center', gap: 6, flex: 1, maxWidth: 96 },
   actionIcon: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
   stats: { flexDirection: 'row', gap: 10, marginTop: 12 },
   stat: { flex: 1, borderRadius: 18, padding: 12 },

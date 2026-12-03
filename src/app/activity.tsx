@@ -19,6 +19,8 @@ const KIND: Record<string, { icon: IconName; tone: (c: Colors) => string }> = {
   drive: { icon: 'car', tone: (c) => c.primary },
   join: { icon: 'people', tone: (c) => c.primary },
   support: { icon: 'chatbubble-ellipses', tone: (c) => c.primary },
+  eta: { icon: 'flag', tone: (c) => c.accent },
+  flight: { icon: 'airplane', tone: (c) => c.primary },
 };
 
 export default function Activity() {

@@ -33,6 +33,8 @@ type Props = {
   places?: Pick<Place, 'id' | 'lat' | 'lng' | 'radius'>[];
   path?: LatLng[];
   pathColor?: string;
+  /** a planned route (live ETA), drawn on top */
+  route?: LatLng[];
   onRegionChanging?: (r: RegionInfo) => void;
   onRegionChanged?: (r: RegionInfo) => void;
   /** force a map type for this map (defaults to the user's choice) */
@@ -69,6 +71,7 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
     places,
     path,
     pathColor = '#4F46E5',
+    route,
     onRegionChanging,
     onRegionChanged,
     mapType,
@@ -145,6 +148,14 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
     [places],
   );
 
+  const routeShape = useMemo<GeoJSON.Feature | null>(
+    () =>
+      route && route.length > 1
+        ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: route.map((p) => [p.lng, p.lat]) } }
+        : null,
+    [route],
+  );
+
   const pathShape = useMemo<GeoJSON.Feature | null>(
     () =>
       path && path.length > 1
@@ -194,6 +205,12 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
                 'line-dasharray': [2, 1.5],
               }}
             />
+          </GeoJSONSource>
+        )}
+        {routeShape && (
+          <GeoJSONSource id="fh-route" data={routeShape}>
+            <Layer type="line" id="fh-route-case" layout={{ 'line-cap': 'round', 'line-join': 'round' }} paint={{ 'line-color': '#ffffff', 'line-width': 8 }} />
+            <Layer type="line" id="fh-route-line" layout={{ 'line-cap': 'round', 'line-join': 'round' }} paint={{ 'line-color': '#4F46E5', 'line-width': 5 }} />
           </GeoJSONSource>
         )}
         {pathShape && (

@@ -34,6 +34,7 @@ type Props = {
   places?: Pick<Place, 'id' | 'lat' | 'lng' | 'radius'>[];
   path?: LatLng[];
   pathColor?: string;
+  route?: LatLng[];
   onRegionChanging?: (r: RegionInfo) => void;
   onRegionChanged?: (r: RegionInfo) => void;
   mapType?: MapStyleId;
@@ -55,7 +56,7 @@ export function circlePolygon(lat: number, lng: number, radius: number, steps = 
 const MapCtx = createContext<maplibregl.Map | null>(null);
 
 export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
-  { style, initial, places, path, pathColor = '#4F46E5', onRegionChanging, onRegionChanged, mapType, onPress, children },
+  { style, initial, places, path, pathColor = '#4F46E5', route, onRegionChanging, onRegionChanged, mapType, onPress, children },
   ref,
 ) {
   const box = useRef<HTMLDivElement | null>(null);
@@ -121,6 +122,14 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
     [path],
   );
 
+  const routeData = useMemo<GeoJSON.FeatureCollection>(
+    () => ({
+      type: 'FeatureCollection',
+      features: route && route.length > 1 ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: route.map((p) => [p.lng, p.lat]) } }] : [],
+    }),
+    [route],
+  );
+
   // (re)draw overlays whenever data or the style changes
   useEffect(() => {
     if (!map) return;
@@ -133,6 +142,11 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
       };
       put('fh-places', placeData);
       put('fh-path', pathData);
+      put('fh-route', routeData);
+      if (!map.getLayer('fh-route-case'))
+        map.addLayer({ id: 'fh-route-case', type: 'line', source: 'fh-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 8 } });
+      if (!map.getLayer('fh-route-line'))
+        map.addLayer({ id: 'fh-route-line', type: 'line', source: 'fh-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#4F46E5', 'line-width': 5 } });
       if (!map.getLayer('fh-places-fill')) map.addLayer({ id: 'fh-places-fill', type: 'fill', source: 'fh-places', paint: { 'fill-color': ov.fill } });
       if (!map.getLayer('fh-places-line'))
         map.addLayer({ id: 'fh-places-line', type: 'line', source: 'fh-places', paint: { 'line-color': ov.line, 'line-width': 2, 'line-dasharray': [2, 1.5] } });
@@ -149,7 +163,7 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
       map.off('styledata', draw);
       map.off('idle', draw);
     };
-  }, [map, placeData, pathData, pathColor, ov.fill, ov.line]);
+  }, [map, placeData, pathData, routeData, pathColor, ov.fill, ov.line]);
 
   useImperativeHandle(
     ref,

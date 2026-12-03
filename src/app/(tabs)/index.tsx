@@ -18,6 +18,7 @@ import { supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
 import type { Member } from '@/lib/types';
 import { ui } from '@/lib/ui';
+import { etaFor, etaText, useEtaWatches } from '@/lib/eta';
 import { useUnits } from '@/lib/units';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
@@ -294,7 +295,14 @@ function StackBtn({ icon, label, onPress }: { icon: IconName; label: string; onP
 function PersonRow({ m, isMe, me, now, places }: { m: Member; isMe: boolean; me?: Member; now: number; places: ReturnType<typeof useFamily>['places'] }) {
   const c = useColors();
   useUnits(); // re-render when units change in Settings
-  const st = memberStatus(m, places, now);
+  const live = etaFor(useEtaWatches(), m.id);
+  const base = memberStatus(m, places, now);
+  const st =
+    live && live.eta_seconds != null
+      ? { line: `${etaText(live.eta_seconds)} to ${live.dest_name}`, tone: 'moving' as const, icon: 'time' as IconName }
+      : live
+        ? { line: `Heading to ${live.dest_name}`, tone: 'moving' as const, icon: 'time' as IconName }
+        : base;
   const l = m.location;
   const stale = !l || now - new Date(l.updated_at).getTime() > STALE_MS || m.sharing_paused;
   const tone = st.tone === 'moving' ? c.primary : l?.place_id && !stale ? c.accent : c.textMuted;

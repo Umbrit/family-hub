@@ -48,6 +48,21 @@ export const RELEASES: Release[] = [
       { target: 'quick-messages', route: () => '/(tabs)/chat', text: 'Tap a quick message to send it to the family straight away.' },
     ],
   },
+  {
+    id: '2026-12-03-eta',
+    title: 'What’s new',
+    points: [
+      { icon: 'time', text: 'Live ETA: see when someone will get home, to school or any address' },
+      { icon: 'flag', text: 'You get a notification the moment they arrive' },
+    ],
+    steps: [
+      {
+        target: 'eta-button',
+        route: ({ otherMemberId }) => (otherMemberId ? `/member/${otherMemberId}` : '/(tabs)'),
+        text: 'Tap Live ETA, pick where they’re heading, and watch the minutes count down. Use Share my ETA on your own profile.',
+      },
+    ],
+  },
 ];
 
 const SEEN_KEY = 'fh.releaseSeen.v1';
