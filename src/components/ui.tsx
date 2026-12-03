@@ -55,9 +55,12 @@ export function Button({
   loading,
   disabled,
   style,
+  color,
 }: {
   title: string;
   onPress: () => void;
+  /** text/icon colour override (e.g. white on a coloured background) */
+  color?: string;
   variant?: 'primary' | 'secondary' | 'danger' | 'ghost';
   icon?: IconName;
   loading?: boolean;
@@ -66,7 +69,7 @@ export function Button({
 }) {
   const c = useColors();
   const bg = { primary: c.primary, secondary: c.primarySoft, danger: c.danger, ghost: 'transparent' }[variant];
-  const fg = { primary: c.onPrimary, secondary: c.primary, danger: '#fff', ghost: c.primary }[variant];
+  const fg = color ?? { primary: c.onPrimary, secondary: c.primary, danger: '#fff', ghost: c.primary }[variant];
   return (
     <Pressable
       accessibilityRole="button"

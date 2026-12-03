@@ -30,7 +30,13 @@ export default function Welcome() {
         </View>
         <View style={{ gap: 12 }}>
           <Button title="Get started" onPress={() => router.push('/(auth)/sign-up')} style={{ backgroundColor: '#fff' }} variant="secondary" />
-          <Button title="I already have an account" variant="ghost" onPress={() => router.push('/(auth)/sign-in')} style={{ backgroundColor: 'rgba(255,255,255,0.12)' }} />
+          <Button
+            title="I already have an account"
+            variant="ghost"
+            color="#fff"
+            onPress={() => router.push('/(auth)/sign-in')}
+            style={{ backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.55)' }}
+          />
         </View>
       </SafeAreaView>
     </View>
