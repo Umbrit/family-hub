@@ -544,6 +544,32 @@ select t_eq('whoever set it is told', (select title from notifications where kin
 select t_clear();
 delete from place_events;
 
+-- ---------------------------------------------------------------- 10f. private chats
+select t_clear();
+set role authenticated;
+select t_as(t_id('Mom'));
+insert into messages (circle_id, user_id, to_user, body) values ((select id from circles where name = 'The Smiths'), t_id('Mom'), t_id('Dad'), 'secret surprise party');
+select t_eq('sender sees the private message', (select count(*)::int from messages where body = 'secret surprise party'), 1);
+select t_as(t_id('Dad'));
+select t_eq('recipient sees it', (select count(*)::int from messages where body = 'secret surprise party'), 1);
+select t_as(t_id('Ava'));
+select t_eq('others in the circle do not', (select count(*)::int from messages where body = 'secret surprise party'), 0);
+do $$ begin
+  insert into messages (circle_id, user_id, to_user, body) values ((select id from circles where name = 'The Smiths'), t_id('Ava'), t_id('Stranger'), 'x');
+  raise exception 'FAIL: private message to someone outside the circle';
+exception when insufficient_privilege then raise notice 'ok  can''t message people outside the circle';
+end $$;
+reset role;
+select t_eq('only the recipient is notified', (select string_agg(u.display_name, ',') from notifications n join profiles u on u.id = n.user_id where n.kind = 'chat' and n.body = 'secret surprise party'), 'Dad');
+select t_eq('notification says private', (select title from notifications where body = 'secret surprise party'), 'Mom (private)');
+set role authenticated;
+select t_as(t_id('Mom'));
+select clear_chat((select id from circles where name = 'The Smiths'), true);
+reset role;
+select t_eq('clearing the group chat keeps private chats', (select count(*)::int from messages where body = 'secret surprise party'), 1);
+select t_clear();
+delete from messages where body = 'secret surprise party';
+
 -- ---------------------------------------------------------------- 11. leave / delete account
 select t_as(t_id('Ben'));
 select delete_account();

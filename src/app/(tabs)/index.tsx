@@ -22,6 +22,7 @@ import { etaFor, etaText, useEtaWatches } from '@/lib/eta';
 import { useUnits } from '@/lib/units';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
+import { liveChannel } from '@/lib/realtime';
 
 const ROW = 74;
 const HEADER = 92;
@@ -63,8 +64,7 @@ export default function MapScreen() {
         .eq('read', false)
         .then(({ count }: { count: number | null }) => setUnread(count ?? 0));
     load();
-    const ch = supabase
-      .channel('notif-badge')
+    const ch = liveChannel('notif-badge')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${session.user.id}` }, load)
       .subscribe();
     return () => {

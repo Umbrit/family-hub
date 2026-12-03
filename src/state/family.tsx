@@ -4,6 +4,7 @@ import { useEtaEngine } from '@/lib/eta';
 import { supabase } from '@/lib/supabase';
 import type { Circle, CircleMember, Member, MemberLocation, Place, Profile } from '@/lib/types';
 import { useAuth } from './auth';
+import { liveChannel } from '@/lib/realtime';
 
 const ACTIVE_KEY = 'fh.activeCircle';
 
@@ -122,8 +123,7 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
   // live updates
   useEffect(() => {
     if (!uid || !activeId) return;
-    const ch = supabase
-      .channel(`family-${activeId}`)
+    const ch = liveChannel(`family-${activeId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'member_locations' }, (payload) => {
         if (payload.eventType === 'DELETE') {
           const old = payload.old as Partial<MemberLocation>;

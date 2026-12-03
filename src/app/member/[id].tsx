@@ -212,7 +212,7 @@ export default function MemberDetail() {
                 </TourTarget>
               </View>
               <Action icon="navigate" label="Directions" onPress={directions} disabled={!loc} />
-              <Action icon="chatbubbles" label="Message" onPress={() => router.push('/(tabs)/chat')} />
+              <Action icon="chatbubbles" label="Message" onPress={() => router.navigate({ pathname: '/(tabs)/chat', params: { with: m.id, t: String(Date.now()) } })} />
             </View>
           ) : (
             !eta && (

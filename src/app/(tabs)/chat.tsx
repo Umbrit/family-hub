@@ -2,10 +2,11 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
+import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { FlatList, KeyboardAvoidingView, ScrollView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { CheckInModal } from '@/components/SafetySheets';
-import { Avatar, Empty, IconButton, PillButton, ScreenHeader } from '@/components/ui';
+import { Avatar, Chip, Empty, IconButton, PillButton, ScreenHeader } from '@/components/ui';
 import { TourTarget } from '@/components/Tour';
 import { clockTime, dayLabel } from '@/lib/format';
 import { errorMessage, supabase } from '@/lib/supabase';
@@ -14,6 +15,7 @@ import type { Message } from '@/lib/types';
 import { ui, type ActionOption } from '@/lib/ui';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
+import { liveChannel } from '@/lib/realtime';
 
 const PAGE = 50;
 const GROUP_MS = 5 * 60 * 1000;
@@ -24,7 +26,20 @@ const QUICK = ['On my way 🚗', 'Running late ⏰', 'Just arrived 👍', 'Call 
 export default function Chat() {
   const c = useColors();
   const { session } = useAuth();
-  const { circle, memberById, isAdmin } = useFamily();
+  const { circle, members, memberById, isAdmin } = useFamily();
+  // private chat with one person (null = the whole circle)
+  const params = useLocalSearchParams<{ with?: string; t?: string }>();
+  const [peer, setPeer] = useState<string | null>(null);
+  useEffect(() => {
+    if (params.with !== undefined) setPeer(params.with || null);
+  }, [params.with, params.t]);
+  const peerMember = peer ? memberById(peer) : undefined;
+  const me = session?.user.id;
+  /** only the messages that belong to the chat being shown */
+  const inView = useCallback(
+    (m: Message) => (peer ? (m.user_id === me && m.to_user === peer) || (m.user_id === peer && m.to_user === me) : !m.to_user),
+    [peer, me],
+  );
   const [clearedAt, setClearedAt] = useState<string | null | undefined>(undefined); // undefined = not loaded yet
   const [msgs, setMsgs] = useState<Message[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -44,23 +59,31 @@ export default function Chat() {
       .then(({ data }: { data: { chat_cleared_at: string | null } | null }) => setClearedAt(data?.chat_cleared_at ?? null));
   }, [circle, session]);
 
+  const scope = useCallback(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (q: any) => (peer ? q.or(`and(user_id.eq.${me},to_user.eq.${peer}),and(user_id.eq.${peer},to_user.eq.${me})`) : q.is('to_user', null)),
+    [peer, me],
+  );
+
   const load = useCallback(async () => {
     if (!circle || clearedAt === undefined) return;
-    let q = supabase.from('messages').select('*').eq('circle_id', circle.id);
+    let q = scope(supabase.from('messages').select('*').eq('circle_id', circle.id));
     if (clearedAt) q = q.gt('created_at', clearedAt);
     const { data } = await q.order('created_at', { ascending: false }).limit(PAGE);
     setMsgs((data ?? []) as Message[]);
     setMore((data?.length ?? 0) === PAGE);
     setLoaded(true);
-  }, [circle, clearedAt]);
+  }, [circle, clearedAt, scope]);
 
   const loadOlder = async () => {
     if (!circle || !more || msgs.length === 0) return;
-    let q = supabase
-      .from('messages')
-      .select('*')
-      .eq('circle_id', circle.id)
-      .lt('created_at', msgs[msgs.length - 1].created_at);
+    let q = scope(
+      supabase
+        .from('messages')
+        .select('*')
+        .eq('circle_id', circle.id)
+        .lt('created_at', msgs[msgs.length - 1].created_at),
+    );
     if (clearedAt) q = q.gt('created_at', clearedAt);
     const { data } = await q.order('created_at', { ascending: false }).limit(PAGE);
     setMsgs((m) => [...m, ...((data ?? []) as Message[])]);
@@ -70,13 +93,13 @@ export default function Chat() {
   useEffect(() => {
     load();
     if (!circle) return;
-    const ch = supabase
-      .channel(`chat-${circle.id}`)
+    const ch = liveChannel(`chat-${circle.id}`)
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'messages', filter: `circle_id=eq.${circle.id}` },
         (p: { new: Message }) => {
           const m = p.new;
+          if (!inView(m)) return;
           setMsgs((prev) => (prev.some((x) => x.id === m.id) ? prev : [m, ...prev]));
         },
       )
@@ -88,7 +111,7 @@ export default function Chat() {
     return () => {
       supabase.removeChannel(ch);
     };
-  }, [circle, load]);
+  }, [circle, load, inView]);
 
   const send = async (quick?: string) => {
     const body = (quick ?? text).trim();
@@ -97,7 +120,7 @@ export default function Chat() {
     else setText('');
     const { data, error } = await supabase
       .from('messages')
-      .insert({ circle_id: circle.id, user_id: session.user.id, body })
+      .insert({ circle_id: circle.id, user_id: session.user.id, body, to_user: peer })
       .select()
       .single();
     if (error) {
@@ -118,7 +141,7 @@ export default function Chat() {
   const plain = (m?: Message) => !!m && m.kind === 'text';
 
   const messageMenu = async (m: Message) => {
-    const canDelete = m.user_id === session?.user.id || isAdmin;
+    const canDelete = m.user_id === session?.user.id || (isAdmin && !peer);
     const options: ActionOption[] = [{ label: 'Copy text', icon: 'copy' }];
     if (canDelete) options.push({ label: 'Delete message', icon: 'trash', destructive: true });
     const i = await ui.actions({
@@ -181,25 +204,48 @@ export default function Chat() {
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <ScreenHeader
-        title="Chat"
-        subtitle={circle?.name}
+        title={peerMember ? peerMember.display_name : 'Chat'}
+        subtitle={peerMember ? 'Private chat · only you two can see it' : circle?.name}
         right={
-          <>
-            <PillButton icon="checkmark-done" label="Check in" onPress={() => setCheckIn(true)} />
-            <IconButton icon="ellipsis-horizontal" label="Chat options" onPress={chatMenu} size={38} background={c.input} color={c.text} />
-          </>
+          peer ? undefined : (
+            <>
+              <PillButton icon="checkmark-done" label="Check in" onPress={() => setCheckIn(true)} />
+              <IconButton
+                icon="ellipsis-horizontal"
+                label="Chat options"
+                onPress={chatMenu}
+                size={38}
+                background={c.input}
+                color={c.text}
+              />
+            </>
+          )
         }
       />
+      {members.length > 1 && (
+        <TourTarget id="chat-people">
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.chats}>
+            <Chip label="Everyone" active={!peer} onPress={() => setPeer(null)} />
+            {members
+              .filter((x) => x.id !== me)
+              .map((x) => (
+                <Chip key={x.id} label={x.display_name} active={peer === x.id} onPress={() => setPeer(x.id)} />
+              ))}
+          </ScrollView>
+        </TourTarget>
+      )}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {loaded && msgs.length === 0 ? (
           <View style={{ flex: 1, justifyContent: 'center' }}>
             <Empty
               icon="chatbubbles"
-              title="Say hello 👋"
+              title={peerMember ? `Message ${peerMember.display_name}` : 'Say hello 👋'}
               body={
-                clearedAt
-                  ? 'You cleared this chat. New messages will show up here.'
-                  : 'Messages, check-ins and SOS alerts for your circle show up here.'
+                peerMember
+                  ? 'Only the two of you can see this chat.'
+                  : clearedAt
+                    ? 'You cleared this chat. New messages will show up here.'
+                    : 'Messages, check-ins and SOS alerts for your circle show up here.'
               }
             />
           </View>
@@ -343,7 +389,7 @@ export default function Chat() {
             <TextInput
               value={text}
               onChangeText={setText}
-              placeholder={`Message ${circle?.name ?? 'your family'}`}
+              placeholder={peerMember ? `Message ${peerMember.display_name}` : `Message ${circle?.name ?? 'your family'}`}
               placeholderTextColor={c.textMuted}
               multiline
               maxLength={2000}
@@ -374,6 +420,7 @@ const styles = StyleSheet.create({
   msgRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   bubble: { maxWidth: '78%', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 9 },
   composer: { paddingHorizontal: 12, paddingTop: 6, paddingBottom: 10 },
+  chats: { gap: 8, paddingHorizontal: 16, paddingBottom: 8, alignItems: 'center' },
   quickRow: { gap: 8, paddingBottom: 8 },
   quick: { paddingHorizontal: 14, height: 36, borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, justifyContent: 'center' },
   inputWrap: {

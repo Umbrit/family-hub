@@ -63,6 +63,15 @@ export const RELEASES: Release[] = [
       },
     ],
   },
+  {
+    id: '2026-12-04-private-chats',
+    title: 'What’s new',
+    points: [
+      { icon: 'lock-closed', text: 'Private chats: message one person, only you two can see it' },
+      { icon: 'build', text: 'Fixed “something went wrong” when opening Message' },
+    ],
+    steps: [{ target: 'chat-people', route: () => '/(tabs)/chat', text: 'Tap a name to chat privately, or Everyone for the family chat. “Message” on a profile opens it too.' }],
+  },
 ];
 
 const SEEN_KEY = 'fh.releaseSeen.v1';

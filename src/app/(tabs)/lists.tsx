@@ -10,6 +10,7 @@ import type { List } from '@/lib/types';
 import { ui } from '@/lib/ui';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
+import { liveChannel } from '@/lib/realtime';
 
 const EMOJIS = ['🛒', '✅', '🏠', '🎁', '🧳', '🍽️', '📚', '🧹', '💊', '🎉', '🐶', '⚽️'];
 
@@ -42,8 +43,7 @@ export default function Lists() {
   useEffect(() => {
     load();
     if (!circle) return;
-    const ch = supabase
-      .channel(`lists-${circle.id}`)
+    const ch = liveChannel(`lists-${circle.id}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'lists', filter: `circle_id=eq.${circle.id}` }, load)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'list_items' }, load)
       .subscribe();

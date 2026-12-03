@@ -11,6 +11,7 @@ import { activityOf } from './activity';
 import { haversine } from './format';
 import { supabase } from './supabase';
 import type { MemberLocation } from './types';
+import { liveChannel } from './realtime';
 
 export type EtaWatch = {
   id: string;
@@ -113,8 +114,7 @@ export function useEtaEngine(circleId: string | null, locations: Record<string, 
         .eq('active', true)
         .then(({ data }: { data: EtaWatch[] | null }) => setWatches(data ?? []));
     load();
-    const ch = supabase
-      .channel(`eta-${circleId}`)
+    const ch = liveChannel(`eta-${circleId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'eta_watches', filter: `circle_id=eq.${circleId}` }, () => load())
       .subscribe();
     return () => {

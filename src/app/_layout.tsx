@@ -132,7 +132,8 @@ function Gate() {
       const d = (resp?.notification.request.content.data ?? {}) as Record<string, unknown>;
       const kind = d.kind as string | undefined;
       if (!kind) return;
-      if (kind === 'chat' || kind === 'checkin') router.push('/(tabs)/chat');
+      if (kind === 'chat' && d.private === true && typeof d.user_id === 'string') router.navigate({ pathname: '/(tabs)/chat', params: { with: d.user_id, t: String(Date.now()) } });
+      else if (kind === 'chat' || kind === 'checkin') router.navigate('/(tabs)/chat');
       else if (kind === 'support' && d.feedback_id != null) router.push({ pathname: '/report/[id]', params: { id: String(d.feedback_id) } });
       else if (kind === 'ping') router.push({ pathname: '/(tabs)', params: { checkin: '1' } });
       else if (typeof d.user_id === 'string') router.push({ pathname: '/member/[id]', params: { id: d.user_id } });

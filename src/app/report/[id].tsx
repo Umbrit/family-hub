@@ -8,6 +8,7 @@ import { clockTime, dayLabel } from '@/lib/format';
 import { errorMessage, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
 import { ui } from '@/lib/ui';
+import { liveChannel } from '@/lib/realtime';
 
 /** One bug report / idea and the conversation with the Family Hub team. */
 export default function ReportThread() {
@@ -35,8 +36,7 @@ export default function ReportThread() {
   useEffect(() => {
     load();
     // replies appear while you're looking
-    const ch = supabase
-      .channel(`support-${fid}`)
+    const ch = liveChannel(`support-${fid}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'feedback_messages', filter: `feedback_id=eq.${fid}` }, () => load())
       .subscribe();
     return () => {

@@ -56,7 +56,8 @@ export default function Activity() {
   const open = (n: AppNotification) => {
     const uid = n.data.user_id as string | undefined;
     const users = n.data.users as string[] | undefined;
-    if (n.kind === 'chat' || n.kind === 'checkin') router.push('/(tabs)/chat');
+    if (n.kind === 'chat' && n.data.private === true && uid) router.navigate({ pathname: '/(tabs)/chat', params: { with: uid, t: String(Date.now()) } });
+    else if (n.kind === 'chat' || n.kind === 'checkin') router.navigate('/(tabs)/chat');
     else if (n.kind === 'support' && n.data.feedback_id != null) router.push({ pathname: '/report/[id]', params: { id: String(n.data.feedback_id) } });
     else if (uid) router.push({ pathname: '/member/[id]', params: { id: uid } });
     else if (users?.[0]) router.push({ pathname: '/member/[id]', params: { id: users[0] } });

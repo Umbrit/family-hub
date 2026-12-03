@@ -11,6 +11,7 @@ import type { List, ListItem } from '@/lib/types';
 import { ui } from '@/lib/ui';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
+import { liveChannel } from '@/lib/realtime';
 
 export default function ListDetail() {
   const c = useColors();
@@ -35,8 +36,7 @@ export default function ListDetail() {
 
   useEffect(() => {
     load();
-    const ch = supabase
-      .channel(`list-${id}`)
+    const ch = liveChannel(`list-${id}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'list_items', filter: `list_id=eq.${id}` }, load)
       .subscribe();
     return () => {

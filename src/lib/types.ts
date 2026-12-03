@@ -78,6 +78,8 @@ export type Message = {
   id: string;
   circle_id: string;
   user_id: string | null;
+  /** set for a private chat: the only other person who can see it */
+  to_user?: string | null;
   kind: 'text' | 'checkin' | 'sos' | 'system';
   body: string;
   lat: number | null;
