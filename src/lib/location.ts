@@ -154,23 +154,20 @@ async function flushQueue(): Promise<void> {
 }
 
 // ---------- how often to ask for a fix ----------
-// still: relaxed. active: moving, so a quicker rhythm. live: someone has the app
-// open and is watching the map. Switching is decided from the fixes themselves
-// (speed / distance), so no extra sensors or battery are involved.
-type Mode = 'still' | 'active' | 'live';
-const MODE_KEY = 'fh.locMode.v1';
-const MOVED_KEY = 'fh.lastMoveAt.v1';
-const MODE_MS = { still: 30_000, active: 5_000, live: 2_000 } as const;
+// One steady rhythm for the background service. (Switching rhythm from the
+// background meant stopping and starting the foreground service, which Android
+// 12+ refuses to start from the background. That silently ended location sharing
+// until the app was opened again.) Stationary fixes are thinned before upload,
+// so a still phone costs little; while the app is open, startLiveWatch is fast.
+const BACKGROUND_MS = 10_000;
+
+// Someone in the family has the app open: send every fix (even standing still) so
+// their map is live. They announce it with set_watching; each phone checks about
+// every 15 s, so it picks up within seconds of someone opening the app.
 let lastWatchCheck = 0;
 let watched = false;
-
-async function currentMode(): Promise<Mode> {
-  const v = await AsyncStorage.getItem(MODE_KEY).catch(() => null);
-  return v === 'active' || v === 'live' ? v : 'still';
-}
-
 async function anyoneWatching(): Promise<boolean> {
-  if (Date.now() - lastWatchCheck < 20_000) return watched;
+  if (Date.now() - lastWatchCheck < 15_000) return watched;
   lastWatchCheck = Date.now();
   try {
     const { data, error } = await supabase.rpc('circle_watched');
@@ -181,28 +178,14 @@ async function anyoneWatching(): Promise<boolean> {
   return watched;
 }
 
-async function adjustMode(fixes: Location.LocationObject[]): Promise<void> {
-  const now = Date.now();
-  const last = fixes[fixes.length - 1];
-  const moving = fixes.some((f) => (f.coords.speed ?? 0) >= 1.2) || (fixes.length > 1 && metres(toPoint(fixes[0]), toPoint(last)) >= 25);
-  if (moving) await AsyncStorage.setItem(MOVED_KEY, String(now)).catch(() => undefined);
-  const movedAt = Number((await AsyncStorage.getItem(MOVED_KEY).catch(() => null)) ?? 0);
-  const want: Mode = (await anyoneWatching()) ? 'live' : now - movedAt < 2 * 60_000 ? 'active' : 'still';
-  if (want !== (await currentMode()) && !(await isBatterySaver() && want === 'active')) await startSharing(true, want);
-}
-
 TaskManager.defineTask<{ locations: Location.LocationObject[] }>(LOCATION_TASK, async ({ data, error }) => {
   if (error || !data?.locations?.length) return;
   try {
-    const pts = await thin(data.locations.map(toPoint));
+    const live = await anyoneWatching();
+    const pts = live ? data.locations.map(toPoint) : await thin(data.locations.map(toPoint));
     if (pts.length) await reportPoints(pts);
   } catch {
     // never throw from a background task
-  }
-  try {
-    await adjustMode(data.locations);
-  } catch {
-    // ignore
   }
   try {
     await deliverLocalNotifications();
@@ -273,7 +256,7 @@ export async function requestPermissions(): Promise<PermissionState> {
 }
 
 /** Start (or restart with new settings) continuous background sharing. */
-export async function startSharing(restart = false, mode?: Mode): Promise<boolean> {
+export async function startSharing(restart = false): Promise<boolean> {
   const state = await getPermissionState();
   if (state === 'denied' || state === 'undetermined') return false;
   if (Platform.OS === 'web') return false;
@@ -284,21 +267,19 @@ export async function startSharing(restart = false, mode?: Mode): Promise<boolea
 
   const started = await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK).catch(() => false);
   if (started && !restart) return true;
-  const m = mode ?? (await currentMode());
   if (started) await Location.stopLocationUpdatesAsync(LOCATION_TASK).catch(() => undefined);
-  await AsyncStorage.setItem(MODE_KEY, m).catch(() => undefined);
 
   const saver = await isBatterySaver();
   const android = Platform.OS === 'android';
   await hideServiceNotification();
   await Location.startLocationUpdatesAsync(LOCATION_TASK, {
-    accuracy: m === 'still' && saver ? Location.Accuracy.Balanced : Location.Accuracy.High,
+    accuracy: saver ? Location.Accuracy.Balanced : Location.Accuracy.High,
     // Android: time-based wake-ups (also used to deliver alerts without Firebase);
     // stationary fixes are thinned before upload. iOS: distance-based.
-    distanceInterval: android ? 0 : m === 'live' ? 0 : m === 'active' ? 10 : saver ? 100 : 30,
-    timeInterval: m === 'still' && saver ? 90_000 : MODE_MS[m],
-    deferredUpdatesInterval: android ? 0 : saver && m === 'still' ? 120_000 : 0,
-    deferredUpdatesDistance: android ? 0 : saver && m === 'still' ? 200 : 0,
+    distanceInterval: android ? 0 : saver ? 100 : 15,
+    timeInterval: saver ? 60_000 : BACKGROUND_MS,
+    deferredUpdatesInterval: android ? 0 : saver ? 120_000 : 0,
+    deferredUpdatesDistance: android ? 0 : saver ? 200 : 0,
     activityType: Location.ActivityType.Other,
     pausesUpdatesAutomatically: false,
     showsBackgroundLocationIndicator: false,
