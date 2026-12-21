@@ -131,6 +131,7 @@ class Query implements PromiseLike<{ data: any; error: null; count?: number }> {
   is(k: string, v: any) { this.filters.push((r) => (v === null ? r[k] == null : r[k] === v)); return this; }
   or(expr: string) {
     // only the private-chat pair filter is used: and(user_id.eq.A,to_user.eq.B),and(...)
+    if (!expr.includes('and(')) return this; // e.g. accuracy filters: keep everything
     const groups = [...expr.matchAll(/and\(user_id\.eq\.([^,]+),to_user\.eq\.([^)]+)\)/g)];
     this.filters.push((r) => groups.some((g) => r.user_id === g[1] && r.to_user === g[2]));
     return this;

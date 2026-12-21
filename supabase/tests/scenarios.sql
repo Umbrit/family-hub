@@ -426,6 +426,23 @@ exception when insufficient_privilege then raise notice 'ok  cannot spoof anothe
 end $$;
 reset role;
 
+-- ---------------------------------------------------------------- 7b. coarse fixes (cell/wifi, 200 m) don't flap
+select t_clear();
+delete from place_events;
+select t_report('Mom', array[[40.0000, -75.0000, 0, 200]]);
+delete from place_events;
+select t_as(t_id('Mom'));
+-- coarse (accuracy 200) cell/wifi fixes hundreds of metres away, minutes apart
+select report_locations(jsonb_build_array(
+  jsonb_build_object('lat', 40.004, 'lng', -75.004, 'accuracy', 200, 'speed', 0, 't', extract(epoch from now() - interval '150 seconds') * 1000),
+  jsonb_build_object('lat', 40.0045, 'lng', -75.0045, 'accuracy', 200, 'speed', 0, 't', extract(epoch from now() - interval '100 seconds') * 1000),
+  jsonb_build_object('lat', 40.004, 'lng', -75.004, 'accuracy', 200, 'speed', 0, 't', extract(epoch from now() - interval '50 seconds') * 1000)));
+select t_eq('coarse fixes never cause place events', (select count(*)::int from place_events where user_id = t_id('Mom')), 0);
+select t_eq('...and don''t move her off her precise spot', (select round(lat::numeric, 3) from member_locations where user_id = t_id('Mom')), 40.000);
+select t_eq('...she still shows at Home', (select place_id is not null from member_locations where user_id = t_id('Mom')), true);
+select t_clear();
+delete from place_events;
+
 -- ---------------------------------------------------------------- 10b. join codes
 do $$
 declare cid uuid := (select id from circles where name = 'The Smiths'); code text; r circles%rowtype; i int;

@@ -66,7 +66,7 @@ export default function MemberDetail() {
     const { start, end } = dayRange(day);
     setLoadingDay(true);
     Promise.all([
-      supabase.from('location_history').select('lat,lng,recorded_at').eq('user_id', id).gte('recorded_at', start).lt('recorded_at', end).order('recorded_at').limit(5000),
+      supabase.from('location_history').select('lat,lng,recorded_at').eq('user_id', id).or('accuracy.is.null,accuracy.lte.100').gte('recorded_at', start).lt('recorded_at', end).order('recorded_at').limit(5000),
       supabase.from('trips').select('*').eq('user_id', id).gte('started_at', start).lt('started_at', end).order('started_at', { ascending: false }),
       supabase.from('place_events').select('*').eq('user_id', id).neq('status', 'pending').gte('occurred_at', start).lt('occurred_at', end).order('occurred_at', { ascending: false }),
     ]).then(([h, t, e]) => {
