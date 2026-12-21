@@ -191,7 +191,7 @@ select t_eq('inaccurate fix ignored for places', (select count(*)::int from plac
 -- one far-away glitch fix, then back at the place: not a departure
 select t_report('Ben', array[[40.05, -75.0235, 0, 500]]);
 select t_eq('a single far fix is not leaving', (select count(*)::int from place_events where user_id = t_id('Ben') and status = 'pending'), 0);
-select t_eq('...and he still shows at the place', (select place_id is not null from member_locations where user_id = t_id('Ben')), true);
+select t_eq('...he is no longer shown at the place (precise fix far away)', (select place_id is null from member_locations where user_id = t_id('Ben')), true);
 select t_report('Ben', array[[40.0000, -75.0235, 0, 480]]);
 select t_eq('back at the place: still nothing', (select count(*)::int from place_events where user_id = t_id('Ben') and status = 'pending'), 0);
 -- genuinely gone: two fixes far outside, 40 s apart
@@ -440,6 +440,19 @@ select report_locations(jsonb_build_array(
 select t_eq('coarse fixes never cause place events', (select count(*)::int from place_events where user_id = t_id('Mom')), 0);
 select t_eq('...and don''t move her off her precise spot', (select round(lat::numeric, 3) from member_locations where user_id = t_id('Mom')), 40.000);
 select t_eq('...she still shows at Home', (select place_id is not null from member_locations where user_id = t_id('Mom')), true);
+select t_clear();
+delete from place_events;
+
+-- ---------------------------------------------------------------- 7c. one far precise fix: not "At Home" any more, no alert yet
+select t_clear();
+delete from place_events;
+select t_report('Mom', array[[40.0000, -75.0000, 0, 150]]);
+select t_report('Mom', array[[40.0054, -75.0000, 0, 100]]);
+select t_eq('far precise fix: no longer shown at the place', (select place_id is null from member_locations where user_id = t_id('Mom')), true);
+select t_eq('...but no leave alert from a single fix', (select count(*)::int from place_events where user_id = t_id('Mom')), 0);
+select t_report('Mom', array[[40.0000, -75.0000, 0, 5]]);
+select t_eq('back home: shown at the place again', (select place_id is not null from member_locations where user_id = t_id('Mom')), true);
+select t_eq('...and no arrive alert either', (select count(*)::int from place_events where user_id = t_id('Mom')), 0);
 select t_clear();
 delete from place_events;
 

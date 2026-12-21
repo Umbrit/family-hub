@@ -19,6 +19,7 @@ import { useColors } from '@/lib/theme';
 import type { Member } from '@/lib/types';
 import { ui } from '@/lib/ui';
 import { etaFor, etaText, useEtaWatches } from '@/lib/eta';
+import { haversine } from '@/lib/format';
 import { useUnits } from '@/lib/units';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
@@ -161,7 +162,9 @@ export default function MapScreen() {
   const snapped = useMemo(() => {
     const out: Record<string, { lat: number; lng: number }> = {};
     for (const p of places) {
-      const here = located.filter((m) => m.location?.place_id === p.id && !m.sharing_paused);
+      const here = located.filter(
+        (m) => m.location?.place_id === p.id && !m.sharing_paused && haversine(m.location.lat, m.location.lng, p.lat, p.lng) <= p.radius + 200,
+      );
       here.forEach((m, i) => {
         if (here.length === 1) return void (out[m.id] = { lat: p.lat, lng: p.lng });
         const a = (i / here.length) * 2 * Math.PI;

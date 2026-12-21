@@ -136,7 +136,8 @@ export default function MemberDetail() {
   };
 
   // inside a place they sit at its centre (no wobbling around the house)
-  const atPlace = loc?.place_id ? placeById(loc.place_id) : undefined;
+  const atPlaceRaw = loc?.place_id ? placeById(loc.place_id) : undefined;
+  const atPlace = atPlaceRaw && loc && haversine(loc.lat, loc.lng, atPlaceRaw.lat, atPlaceRaw.lng) <= atPlaceRaw.radius + 200 ? atPlaceRaw : undefined;
   const snap = atPlace ? { lat: atPlace.lat, lng: atPlace.lng } : undefined;
 
   const totalDriven = trips.reduce((s, t) => s + t.distance_m, 0);

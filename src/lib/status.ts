@@ -14,7 +14,9 @@ export function memberStatus(m: Member, places: Place[], now = Date.now()): Memb
   const age = timeAgo(l.updated_at, now);
   const stale = now - new Date(l.updated_at).getTime() > STALE_MS;
   const act = activityOf(l);
-  const at = places.find((p) => p.id === l.place_id);
+  // "At <place>" only when the reported position really is there (older rows / a phone that went quiet far away)
+  const found = places.find((p) => p.id === l.place_id);
+  const at = found && haversine(l.lat, l.lng, found.lat, found.lng) <= found.radius + 200 ? found : undefined;
   // inside a place's zone it's "At Home" even if they're pottering about; only real driving overrides it
   const here = !!at && act !== 'flying' && !(act === 'driving' && (l.speed ?? 0) >= 5);
   if (act !== 'still' && !stale && !here) {
