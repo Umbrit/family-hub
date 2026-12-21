@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { memo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { ACTIVITY, activityOf } from '@/lib/activity';
 import type { Member } from '@/lib/types';
 import { MapMarker } from './FamilyMap';
@@ -12,8 +12,8 @@ function MemberMarkerBase({ member, onPress, stale, at }: { member: Member; onPr
   const act = activityOf(l);
   const moving = act !== 'still' && !stale && !at;
   return (
-    <MapMarker coord={at ?? { lat: l.lat, lng: l.lng }} anchor="bottom">
-      <Pressable onPress={onPress} accessibilityLabel={member.display_name} style={[styles.wrap, { opacity: stale ? 0.65 : 1 }]}>
+    <MapMarker coord={at ?? { lat: l.lat, lng: l.lng }} anchor="bottom" onPress={onPress}>
+      <View accessibilityLabel={member.display_name} style={[styles.wrap, { opacity: stale ? 0.65 : 1 }]}>
         <View style={[styles.pin, { backgroundColor: member.avatar_color }]}>
           <Avatar name={member.display_name} color={member.avatar_color} size={40} ring="#fff" />
         </View>
@@ -28,7 +28,7 @@ function MemberMarkerBase({ member, onPress, stale, at }: { member: Member; onPr
             <Ionicons name="battery-dead" size={11} color="#fff" />
           </View>
         )}
-      </Pressable>
+      </View>
     </MapMarker>
   );
 }

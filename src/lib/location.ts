@@ -255,6 +255,20 @@ export async function requestPermissions(): Promise<PermissionState> {
   return bg.status === 'granted' ? 'granted' : 'foreground-only';
 }
 
+let lastRefresh = 0;
+/**
+ * Call when the app is in the foreground. On Android the background service
+ * (the "Location on" notification) can only be started while the app is visible,
+ * and a location task that was registered without it quietly gets only a few
+ * updates an hour. So every time the app is opened we re-register it here, which
+ * guarantees the service is really running (at most every 3 minutes).
+ */
+export async function refreshSharing(force = false): Promise<boolean> {
+  if (!force && Date.now() - lastRefresh < 3 * 60_000) return true;
+  lastRefresh = Date.now();
+  return startSharing(true);
+}
+
 /** Start (or restart with new settings) continuous background sharing. */
 export async function startSharing(restart = false): Promise<boolean> {
   const state = await getPermissionState();
