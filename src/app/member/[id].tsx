@@ -70,8 +70,14 @@ export default function MemberDetail() {
       supabase.from('trips').select('*').eq('user_id', id).gte('started_at', start).lt('started_at', end).order('started_at', { ascending: false }),
       supabase.from('place_events').select('*').eq('user_id', id).neq('status', 'pending').gte('occurred_at', start).lt('occurred_at', end).order('occurred_at', { ascending: false }),
     ]).then(([h, t, e]) => {
-      const pts = (h.data ?? []) as Point[];
-      setPath(pts);
+      // draw the route only if the person really went somewhere: GPS wobble while sitting still isn't a path
+      const raw = (h.data ?? []) as Point[];
+      const pts: Point[] = [];
+      for (const p of raw) {
+        const last = pts[pts.length - 1];
+        if (!last || haversine(last.lat, last.lng, p.lat, p.lng) >= 25) pts.push(p);
+      }
+      setPath(pts.length < 3 ? [] : pts);
       setTrips((t.data ?? []) as Trip[]);
       setEvents((e.data ?? []) as PlaceEvent[]);
       setLoadingDay(false);
@@ -129,6 +135,10 @@ export default function MemberDetail() {
     Linking.openURL(url).catch(() => Linking.openURL(`https://www.openstreetmap.org/directions?route=%3B${loc.lat}%2C${loc.lng}`));
   };
 
+  // inside a place they sit at its centre (no wobbling around the house)
+  const atPlace = loc?.place_id ? placeById(loc.place_id) : undefined;
+  const snap = atPlace ? { lat: atPlace.lat, lng: atPlace.lng } : undefined;
+
   const totalDriven = trips.reduce((s, t) => s + t.distance_m, 0);
 
   return (
@@ -174,7 +184,7 @@ export default function MemberDetail() {
             </MapMarker>
           ) : undefined}
           {loc && day === 0 ? (
-            <MapMarker coord={{ lat: loc.lat, lng: loc.lng }}>
+            <MapMarker coord={snap ?? { lat: loc.lat, lng: loc.lng }}>
               <Avatar name={m.display_name} color={m.avatar_color} size={38} ring="#fff" />
             </MapMarker>
           ) : undefined}

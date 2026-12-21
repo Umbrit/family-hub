@@ -104,7 +104,11 @@ export async function reportPoints(points: Point[]): Promise<void> {
     await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(all));
   });
   if (uploading) return uploading;
-  uploading = flushQueue().finally(() => {
+  uploading = flushQueue()
+    .catch(async (e) => {
+      await diag(`upload: threw ${e instanceof Error ? e.message : e}`);
+    })
+    .finally(() => {
     uploading = null;
   });
   return uploading;
@@ -138,9 +142,9 @@ function metres(a: Point, b: Point): number {
 }
 
 async function flushQueue(): Promise<void> {
-  if (!(await ensureServerConfig())) return;
+  if (!(await ensureServerConfig())) return void (await diag('upload: no server config'));
   const { data } = await supabase.auth.getSession();
-  if (!data.session) return;
+  if (!data.session) return void (await diag('upload: no session'));
   let pending = await readQueue();
   while (pending.length > 0) {
     const batch = pending.slice(0, 400);
@@ -153,11 +157,13 @@ async function flushQueue(): Promise<void> {
       p_offline_since: (await AsyncStorage.getItem(OFFLINE_KEY).catch(() => null)) ?? null,
     });
     if (error) {
+      await diag(`upload: error ${error.message ?? error.code ?? 'unknown'} (${batch.length} pts)`);
       // keep queued; retried with the next location update
       if (!(await AsyncStorage.getItem(OFFLINE_KEY).catch(() => null))) await AsyncStorage.setItem(OFFLINE_KEY, new Date().toISOString()).catch(() => undefined);
       return;
     }
     await AsyncStorage.removeItem(OFFLINE_KEY).catch(() => undefined);
+    await diag(`upload: ok ${batch.length} pts → ${JSON.stringify(res)}`);
     const dev = (res as { device?: string } | null)?.device;
     if (dev === 'standby' || dev === 'removed') {
       // another phone on this account is the active one: this one goes quiet
