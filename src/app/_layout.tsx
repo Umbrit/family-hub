@@ -1,6 +1,6 @@
 // '@/lib/location' must stay the first import: it registers the background
 // location task at module load (needed when the OS relaunches the app headlessly).
-import { getAndReportNow, getPermissionState, refreshSharing, startLiveWatch } from '@/lib/location';
+import { getAndReportNow, getPermissionState, refreshSharing, startLiveWatch, takeDiag } from '@/lib/location';
 import * as Notifications from 'expo-notifications';
 import { router, SplashScreen, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -98,6 +98,10 @@ function Gate() {
     if (!session || !permsDone) return;
     ensureChannels();
     registerPushToken(session.user.id);
+    // what the background service did since last time (helps fix 'location stopped' reports)
+    takeDiag().then((lines) => {
+      if (lines.length) reportError(new Error(`diag\n${lines.join('\n')}`), { kind: 'location-diag' }).catch(() => undefined);
+    });
     if (!profile?.sharing_paused) {
       refreshSharing(true).catch(() => undefined);
       getAndReportNow().catch(() => undefined);

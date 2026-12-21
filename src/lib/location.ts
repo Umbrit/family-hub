@@ -19,6 +19,28 @@ import { deliverLocalNotifications } from './localAlerts';
 import { ensureServerConfig, supabase } from './supabase';
 
 export const LOCATION_TASK = 'family-hub-location';
+const DIAG_KEY = 'fh.bgDiag.v1';
+
+/** short trail of what the background task did, sent to the developer on the next app open */
+export async function diag(line: string) {
+  try {
+    const raw = await AsyncStorage.getItem(DIAG_KEY);
+    const list = raw ? (JSON.parse(raw) as string[]) : [];
+    list.push(`${new Date().toISOString().slice(11, 19)} ${line}`);
+    await AsyncStorage.setItem(DIAG_KEY, JSON.stringify(list.slice(-40)));
+  } catch {
+    // diagnostics must never break sharing
+  }
+}
+export async function takeDiag(): Promise<string[]> {
+  try {
+    const raw = await AsyncStorage.getItem(DIAG_KEY);
+    await AsyncStorage.removeItem(DIAG_KEY);
+    return raw ? (JSON.parse(raw) as string[]) : [];
+  } catch {
+    return [];
+  }
+}
 const QUEUE_KEY = 'fh.locationQueue.v1';
 const SAVER_KEY = 'fh.batterySaver';
 const MAX_QUEUE = 2000;
@@ -179,13 +201,18 @@ async function anyoneWatching(): Promise<boolean> {
 }
 
 TaskManager.defineTask<{ locations: Location.LocationObject[] }>(LOCATION_TASK, async ({ data, error }) => {
-  if (error || !data?.locations?.length) return;
+  if (error || !data?.locations?.length) {
+    await diag(`task: ${error ? `error ${String((error as { message?: string }).message ?? error)}` : 'empty'}`);
+    return;
+  }
+  await diag(`task: ${data.locations.length} fix(es) acc ${Math.round(data.locations[data.locations.length - 1].coords.accuracy ?? -1)}`);
   try {
     const live = await anyoneWatching();
     const pts = live ? data.locations.map(toPoint) : await thin(data.locations.map(toPoint));
     if (pts.length) await reportPoints(pts);
-  } catch {
-    // never throw from a background task
+    await diag(`task: kept ${pts.length}${live ? ' (live)' : ''}`);
+  } catch (e) {
+    await diag(`task: failed ${e instanceof Error ? e.message : e}`);
   }
   try {
     await deliverLocalNotifications();
@@ -286,6 +313,7 @@ export async function startSharing(restart = false): Promise<boolean> {
   const saver = await isBatterySaver();
   const android = Platform.OS === 'android';
   await hideServiceNotification();
+  await diag(`start: perm=${state} saver=${saver}`);
   await Location.startLocationUpdatesAsync(LOCATION_TASK, {
     accuracy: saver ? Location.Accuracy.Balanced : Location.Accuracy.High,
     // Android: time-based wake-ups (also used to deliver alerts without Firebase);
@@ -303,7 +331,11 @@ export async function startSharing(restart = false): Promise<boolean> {
       notificationColor: '#4F46E5',
       killServiceOnDestroy: false,
     },
+  }).catch(async (e) => {
+    await diag(`start FAILED: ${e instanceof Error ? e.message : e}`);
+    throw e;
   });
+  await diag(`start ok: running=${await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK).catch(() => false)}`);
   return true;
 }
 

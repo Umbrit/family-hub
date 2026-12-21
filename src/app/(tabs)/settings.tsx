@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Application from 'expo-application';
 import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
+import * as Updates from 'expo-updates';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -295,7 +296,7 @@ export default function Settings() {
           <Row
             icon="cloud-download"
             title="Check for updates"
-            subtitle={`Version ${Application.nativeApplicationVersion ?? '1.0.0'} · updates install by themselves`}
+            subtitle={`Version ${Application.nativeApplicationVersion ?? '1.0.0'} · update ${Updates.updateId ? Updates.updateId.slice(0, 8) : 'built-in'}`}
             onPress={() => checkForNewApk(true)}
           />
           {!!PRIVACY_URL && (

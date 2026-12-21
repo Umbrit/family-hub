@@ -97,12 +97,14 @@ export function TourHost() {
               </View>
             ))}
           </View>
-          <Pressable onPress={startTour} style={[styles.primary, { backgroundColor: c.primary }]}>
-            <Text style={{ color: '#fff', fontSize: 16, fontWeight: '800' }}>Show me</Text>
+          <Pressable onPress={release.steps.length ? startTour : endTour} style={[styles.primary, { backgroundColor: c.primary }]}>
+            <Text style={{ color: '#fff', fontSize: 16, fontWeight: '800' }}>{release.steps.length ? 'Show me' : 'Got it'}</Text>
           </Pressable>
-          <Pressable onPress={endTour} style={{ padding: 14, alignItems: 'center' }}>
-            <Text style={{ color: c.textMuted, fontSize: 15, fontWeight: '700' }}>Skip</Text>
-          </Pressable>
+          {release.steps.length > 0 && (
+            <Pressable onPress={endTour} style={{ padding: 14, alignItems: 'center' }}>
+              <Text style={{ color: c.textMuted, fontSize: 15, fontWeight: '700' }}>Skip</Text>
+            </Pressable>
+          )}
         </View>
       </View>
     );

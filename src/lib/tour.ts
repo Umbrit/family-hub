@@ -72,6 +72,16 @@ export const RELEASES: Release[] = [
     ],
     steps: [{ target: 'chat-people', route: () => '/(tabs)/chat', text: 'Tap a name to chat privately, or Everyone for the family chat. “Message” on a profile opens it too.' }],
   },
+  {
+    id: '2026-12-21-reliability',
+    title: 'What’s new',
+    points: [
+      { icon: 'location', text: 'More reliable location while the app is closed' },
+      { icon: 'finger-print', text: 'Tap a person on the map to open their profile' },
+      { icon: 'shield-checkmark', text: 'Fewer false “left home / arrived” alerts' },
+    ],
+    steps: [],
+  },
 ];
 
 const SEEN_KEY = 'fh.releaseSeen.v1';
