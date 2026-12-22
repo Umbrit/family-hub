@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Join Family Hub</title>
+<link rel="icon" href="../favicon.png"><link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="hero">
+  <img src="../icon.png" alt="Family Hub logo">
+  <h1>Join your family</h1>
+  <p>on Family Hub</p>
+</header>
+<main class="wrap">
+  <div class="card">
+    <p class="muted" style="text-align:center;margin:0">Your family code</p>
+    <div class="code" id="code">—</div>
+    <a class="btn" id="open" href="#">Open Family Hub &amp; join</a>
+    <a class="btn alt" id="get" href="../">I don't have the app yet</a>
+  </div>
+  <p class="muted" style="text-align:center">Already installed? Tap <b>Open Family Hub</b>. Not installed? You'll be taken to the download page.</p>
+</main>
+<script>
+  const c = (new URLSearchParams(location.search).get('c') || '').replace(/\D/g, '').slice(0, 6);
+  const base = location.href.replace(/join\/.*$/, '');
+  const fallback = base + (c ? '?c=' + c : '');
+  document.getElementById('get').href = fallback;
+  if (c.length === 6) document.getElementById('code').textContent = c.slice(0, 3) + ' ' + c.slice(3);
+  const android = /Android/i.test(navigator.userAgent);
+  const intent = 'intent://join?c=' + c + '#Intent;scheme=familyhub;package=com.familyhub.app;S.browser_fallback_url=' + encodeURIComponent(fallback) + ';end';
+  const open = document.getElementById('open');
+  open.href = android ? intent : fallback;
+  // try straight away; the button is there in case the browser needs a tap
+  if (android && c.length === 6) setTimeout(() => { location.href = intent; }, 300);
+</script>
+</body>
+</html>

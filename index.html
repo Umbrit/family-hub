@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Family Hub</title>
+<meta name="description" content="Free family location sharing. No ads, no subscriptions.">
+<link rel="icon" href="favicon.png"><link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hero">
+  <img src="icon.png" alt="Family Hub logo">
+  <h1>Family Hub</h1>
+  <p>See your family on one map, get told when they arrive safely. Completely free. No ads, no subscriptions.</p>
+</header>
+<main class="wrap">
+  <div class="card" id="joincard" hidden>
+    <h2>You've been invited 💜</h2>
+    <p class="muted">Install the app, then tap your invite link again, or enter this code in the app:</p>
+    <div class="code" id="code"></div>
+  </div>
+  <div class="card">
+    <a class="btn" id="dl" href="family-hub.apk" download>Download for Android</a>
+    <p class="muted" id="ver" style="text-align:center;margin:10px 0 0">Android 7 or newer</p>
+  </div>
+  <div class="card">
+    <h2>Install in 3 steps</h2>
+    <ol>
+      <li>Tap <b>Download for Android</b>, then open the downloaded file.</li>
+      <li>If asked, allow your browser to <b>install unknown apps</b>. If Play Protect warns you, tap <b>More details → Install anyway</b>.</li>
+      <li>Open Family Hub, create your account and enter your family's 6-digit code (or start a new family).</li>
+    </ol>
+    <p class="muted">Updates install automatically. You never need to download it again.</p>
+  </div>
+  <div class="card">
+    <h2>Everything free</h2>
+    <div class="feat">
+      <div>🗺️ Live family map</div><div>📍 Unlimited places</div>
+      <div>🚗 Knows who's in the car together</div><div>🚨 SOS &amp; check-ins</div>
+      <div>💬 Family chat</div><div>🛒 Shared lists</div>
+      <div>🔋 Low-battery alerts</div><div>🧭 Drive history</div>
+    </div>
+  </div>
+  <p class="muted" style="text-align:center">iPhone version not available yet.</p>
+</main>
+<script>
+  const c = new URLSearchParams(location.search).get('c');
+  if (c && /^\d{6}$/.test(c)) {
+    document.getElementById('joincard').hidden = false;
+    document.getElementById('code').textContent = c.slice(0, 3) + ' ' + c.slice(3);
+  }
+  fetch('version.json', { cache: 'no-store' }).then(r => r.json()).then(v => {
+    document.getElementById('ver').textContent = 'Version ' + v.versionName + ' · Android 7 or newer';
+  }).catch(() => {});
+</script>
+</body>
+</html>
