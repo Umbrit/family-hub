@@ -2,6 +2,7 @@ import 'react-native-url-polyfill/auto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { AppState, Platform } from 'react-native';
+import { fetchWithTimeout } from './netFetch';
 
 /**
  * The backend can be baked in at build time (EXPO_PUBLIC_SUPABASE_*), or entered
@@ -28,6 +29,8 @@ function makeClient(c: ServerConfig | null): SupabaseClient {
       detectSessionInUrl: false,
       flowType: 'pkce',
     },
+    // every request has a deadline: React Native waits forever on a dead connection otherwise
+    global: { fetch: (input, init) => fetchWithTimeout(input, init) },
   });
 }
 

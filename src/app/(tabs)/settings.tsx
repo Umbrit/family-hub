@@ -13,8 +13,12 @@ import { TourTarget } from '@/components/Tour';
 import { Avatar, Card, Divider, Row, ScreenHeader, SectionTitle, ToggleRow, type IconName } from '@/components/ui';
 import type { FeedbackKind } from '@/lib/feedback';
 import {
+  flushNow,
   getAndReportNow,
   getPermissionState,
+  getSharingHealth,
+  refreshSharing,
+  type SharingHealth,
   requestPermissions,
   isBatterySaver,
   setBatterySaver,
@@ -27,6 +31,7 @@ import { clearServerConfig, errorMessage, isBaked, makeSetupCode, serverConfig, 
 import { useColors } from '@/lib/theme';
 import { ui } from '@/lib/ui';
 import { autoUnits, setUnits, UNIT_OPTIONS, useUnitChoice } from '@/lib/units';
+import { timeAgo } from '@/lib/format';
 import { checkForNewApk } from '@/lib/updates';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
@@ -45,6 +50,14 @@ export default function Settings() {
   const [mapSheet, setMapSheet] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackKind | null>(null);
   const units = useUnitChoice();
+
+  const [health, setHealth] = useState<SharingHealth | null>(null);
+  const refreshHealth = useCallback(() => getSharingHealth().then(setHealth).catch(() => undefined), []);
+  useEffect(() => {
+    refreshHealth();
+    const t = setInterval(refreshHealth, 8000);
+    return () => clearInterval(t);
+  }, [refreshHealth]);
 
   const refreshPerm = useCallback(() => getPermissionState().then(setPerm), []);
   useEffect(() => {
@@ -137,6 +150,27 @@ export default function Settings() {
 
   const unitsText = units === 'auto' ? `Automatic · ${unitLabel(autoUnits())?.hint}` : `${unitLabel(units)?.label} · ${unitLabel(units)?.hint}`;
 
+  /** one tap: restart the background service and send anything waiting */
+  const fixSharing = async () => {
+    ui.toast('Checking location sharing…', 'info');
+    await refreshSharing(true).catch(() => undefined);
+    await getAndReportNow().catch(() => undefined);
+    await flushNow().catch(() => undefined);
+    await refreshHealth();
+    const h = await getSharingHealth().catch(() => null);
+    if (h && h.queued === 0 && h.serviceRunning) ui.toast('Location sharing is working');
+    else ui.error('Still not sending', 'Check your internet connection, then try again.');
+  };
+
+  const sharing = (() => {
+    if (!health || perm !== 'granted') return null;
+    const last = health.lastOk ? timeAgo(health.lastOk) : null;
+    const lateMs = health.lastOk ? health.checkedAt - new Date(health.lastOk).getTime() : Infinity;
+    if (!health.serviceRunning) return { ok: false, text: 'Background sharing is off. Tap to fix' };
+    if (health.queued > 20 && lateMs > 10 * 60_000) return { ok: false, text: `Not sending (${health.queued} waiting). Tap to fix` };
+    return { ok: true, text: last ? `Working · last sent ${last}` : 'Working · waiting for the first update' };
+  })();
+
   const permText =
     perm === 'granted' ? 'Always on, works in the background' : perm === 'foreground-only' ? 'Only while the app is open. Tap to fix' : 'Off. Tap to fix';
 
@@ -195,6 +229,18 @@ export default function Settings() {
             onPress={perm === 'granted' ? undefined : fixPermission}
           />
           </TourTarget>
+          {sharing && (
+            <>
+              <Divider />
+              <Row
+                icon="pulse"
+                iconColor={sharing.ok ? c.accent : c.warning}
+                title="Sharing status"
+                subtitle={sharing.text}
+                onPress={sharing.ok ? undefined : fixSharing}
+              />
+            </>
+          )}
           <Divider />
           <ToggleRow
             icon="leaf"

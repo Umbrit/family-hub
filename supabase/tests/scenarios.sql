@@ -456,6 +456,21 @@ select t_eq('...and no arrive alert either', (select count(*)::int from place_ev
 select t_clear();
 delete from place_events;
 
+-- ---------------------------------------------------------------- 7d. a bad point never blocks a batch
+select t_clear();
+select t_as(t_id('Mom'));
+select t_eq('batch with junk points still accepts the good ones',
+  (report_locations(jsonb_build_array(
+     jsonb_build_object('lat', 'abc', 'lng', -75, 't', extract(epoch from now() - interval '40 seconds') * 1000),
+     jsonb_build_object('lng', -75, 't', extract(epoch from now() - interval '35 seconds') * 1000),
+     to_jsonb('just a string'::text),
+     jsonb_build_object('lat', 40.0001, 'lng', -75.0001, 'accuracy', 8, 'speed', null, 'heading', null, 'alt', null, 't', extract(epoch from now()) * 1000)  -- exactly what the phone sends when GPS has no speed/heading/altitude
+  ), 0.5, false, null))->>'accepted', '1');
+select t_eq('...and Mom moved to the good point', (select round(lat::numeric, 4) from member_locations where user_id = t_id('Mom')), 40.0001);
+select t_eq('empty batch is fine', (report_locations('[]'::jsonb))->>'accepted', '0');
+select t_clear();
+delete from place_events;
+
 -- ---------------------------------------------------------------- 10b. join codes
 do $$
 declare cid uuid := (select id from circles where name = 'The Smiths'); code text; r circles%rowtype; i int;
@@ -511,10 +526,19 @@ select t_eq('nobody notified', (select count(*)::int from notifications where da
 set role authenticated;
 select t_as(t_id('Dad'));
 select t_eq('old phone is now on standby', report_locations('[]'::jsonb, null, null, 'dad-phone-1')->>'device', 'standby');
+select t_eq('a brand-new unregistered phone is standby, never "removed"', report_locations('[]'::jsonb, null, null, 'dad-phone-new')->>'device', 'standby');
 -- replace: the first phone takes over for good and the other is forgotten
 select use_this_device('dad-phone-1', true);
 select t_eq('replaced phone is told it was removed', device_status('dad-phone-2', null, true)->>'state', 'removed');
 select t_eq('only one phone left', (select count(*)::int from user_devices), 1);
+-- a reinstall: the old phone hasn't been used for days, so the new one just takes over
+reset role;
+update user_devices set last_seen = now() - interval '4 days';
+set role authenticated;
+select t_as(t_id('Dad'));
+select t_eq('a phone unused for days is replaced by the new one', device_status('dad-phone-3', 'Pixel 9')->>'state', 'active');
+select t_eq('...but a recently used phone is not pushed aside', device_status('dad-phone-5', 'Galaxy')->>'state', 'standby');
+
 reset role;
 select t_clear();
 delete from place_events;
@@ -599,6 +623,76 @@ reset role;
 select t_eq('clearing the group chat keeps private chats', (select count(*)::int from messages where body = 'secret surprise party'), 1);
 select t_clear();
 delete from messages where body = 'secret surprise party';
+
+-- ---------------------------------------------------------------- 10g. noisy real-world days
+-- A phone at home all morning, drives to school, stays, drives back. The GPS wobbles by ~10 m and a share of the
+-- fixes are coarse cell/wifi readings that land far away. Exactly 4 place events must come out (leave, arrive,
+-- leave, arrive), nothing else.
+create function t_day(p_name text, p_watcher text, p_radius int, p_coarse double precision, p_off double precision,
+                      p_acc_lo real, p_acc_hi real, p_seed double precision) returns void language plpgsql as $$
+declare
+  me uuid := t_user(p_name); other uuid := t_user(p_watcher); c circles%rowtype;
+  base timestamptz := now() - interval '6 hours';
+  sec int := 0; arr jsonb := '[]'; n int := 0; lat double precision; lng double precision; acc real; spd real;
+  i int; ph text[] := array['home','drive_out','school','drive_back','home2']; ph_len int[] := array[10800, 300, 7200, 300, 3600];
+  zlat double precision := 40.000; zlng double precision := -75.000; slat double precision := 40.030; slng double precision := -75.000;
+  t int; step int; f double precision;
+begin
+  perform setseed(p_seed);
+  perform t_as(me); c := create_circle(p_name || ' family');
+  perform t_as(other); perform join_circle(c.invite_code);
+  perform t_as(me);
+  insert into places (circle_id, name, lat, lng, radius, created_by) values
+    (c.id, 'Home', zlat, zlng, p_radius, me), (c.id, 'School', slat, slng, p_radius, me);
+  for i in 1..array_length(ph, 1) loop
+    t := 0; step := case when ph[i] like 'drive%' then 10 else 60 end;
+    while t < ph_len[i] loop
+      f := t::double precision / ph_len[i];
+      spd := 0;
+      if ph[i] = 'drive_out' then lat := zlat + (slat - zlat) * f; lng := zlng; spd := 11 + random() * 2;
+      elsif ph[i] = 'drive_back' then lat := slat - (slat - zlat) * f; lng := slng; spd := 11 + random() * 2;
+      elsif ph[i] = 'school' then lat := slat; lng := slng;
+      else lat := zlat; lng := zlng; end if;
+      lat := lat + (random() - 0.5) * 0.00018;
+      lng := lng + (random() - 0.5) * 0.00018;
+      acc := 8 + random() * 17;
+      if ph[i] not like 'drive%' and random() < p_coarse then
+        lat := lat + (random() - 0.5) * 2 * p_off; lng := lng + (random() - 0.5) * 2 * p_off; acc := p_acc_lo + random() * (p_acc_hi - p_acc_lo);
+      end if;
+      arr := arr || jsonb_build_object('lat', lat, 'lng', lng, 'accuracy', acc, 'speed', spd, 'alt', 60,
+                                       't', extract(epoch from base + make_interval(secs => sec)) * 1000);
+      n := n + 1; sec := sec + step; t := t + step;
+      if n = 40 then perform report_locations(arr, 0.6, false); arr := '[]'; n := 0; end if;
+    end loop;
+  end loop;
+  if n > 0 then perform report_locations(arr, 0.6, false); end if;
+  update place_events set created_at = now() - interval '5 minutes' where status = 'pending';
+  perform flush_place_events();
+end $$;
+
+select t_clear();
+delete from place_events;
+select t_day('Zoe', 'Zed', 150, 0.06, 0.012, 150, 450, 0.42);
+select t_eq('noisy day (150 m zone): exactly four place events', (select count(*)::int from place_events where user_id = t_id('Zoe')), 4);
+select t_eq('...in the right order', (select string_agg(pl.name || ':' || e.event_type, ' ' order by e.occurred_at)
+  from place_events e join places pl on pl.id = e.place_id where e.user_id = t_id('Zoe')), 'Home:leave School:arrive School:leave Home:arrive');
+select t_eq('...Zed was told four times, no more', (select count(*)::int from notifications where user_id = t_id('Zed') and kind = 'place'), 4);
+select t_eq('...two drives and nothing else', (select count(*)::int from trips where user_id = t_id('Zoe') and mode = 'drive'), 2);
+select t_eq('...no phantom flights or walks', (select count(*)::int from trips where user_id = t_id('Zoe') and mode <> 'drive') + (select count(*)::int from flight_state where user_id = t_id('Zoe') and in_air), 0);
+select t_eq('...she ends the day shown at Home', (select pl.name from member_locations ml join places pl on pl.id = ml.place_id where ml.user_id = t_id('Zoe')), 'Home');
+select t_clear();
+delete from place_events;
+
+-- the hard case from a real phone: a small 70 m zone, and 30% of the fixes at home are 100-200 m "accurate" network
+-- readings 330-440 m away (exactly what Amrit's phone produced)
+select t_day('Yan', 'Yuri', 70, 0.30, 0.0035, 100, 200, 0.77);
+select t_eq('small zone + constant coarse fixes: still exactly four events', (select count(*)::int from place_events where user_id = t_id('Yan')), 4);
+select t_eq('...in the right order', (select string_agg(pl.name || ':' || e.event_type, ' ' order by e.occurred_at)
+  from place_events e join places pl on pl.id = e.place_id where e.user_id = t_id('Yan')), 'Home:leave School:arrive School:leave Home:arrive');
+select t_eq('...two drives only', (select count(*)::int from trips where user_id = t_id('Yan') and mode = 'drive'), 2);
+select t_eq('...shown at Home at the end', (select pl.name from member_locations ml join places pl on pl.id = ml.place_id where ml.user_id = t_id('Yan')), 'Home');
+select t_clear();
+delete from place_events;
 
 -- ---------------------------------------------------------------- 11. leave / delete account
 select t_as(t_id('Ben'));

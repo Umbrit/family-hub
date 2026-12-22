@@ -1,6 +1,6 @@
 // '@/lib/location' must stay the first import: it registers the background
 // location task at module load (needed when the OS relaunches the app headlessly).
-import { getAndReportNow, getPermissionState, refreshSharing, startLiveWatch, takeDiag } from '@/lib/location';
+import { getAndReportNow, getPermissionState, healSharing, refreshSharing, startLiveWatch, takeDiag } from '@/lib/location';
 import * as Notifications from 'expo-notifications';
 import { router, SplashScreen, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -105,6 +105,7 @@ function Gate() {
     if (!profile?.sharing_paused) {
       refreshSharing(true).catch(() => undefined);
       getAndReportNow().catch(() => undefined);
+      healSharing().catch(() => undefined);
     }
     deliverLocalNotifications().catch(() => undefined);
     // while open, pick up family alerts promptly even without push
@@ -120,6 +121,7 @@ function Gate() {
       if (profile?.sharing_paused) return;
       if ((await getPermissionState()) !== 'denied') {
         refreshSharing().catch(() => undefined);
+        healSharing().catch(() => undefined);
         getAndReportNow().catch(() => undefined);
       }
     });

@@ -26,7 +26,7 @@ let checking: Promise<boolean> | null = null;
 let offered = false;
 let lastBackground = 0;
 /** how long after opening the app we may still switch without asking */
-const FRESH_MS = 8000;
+const FRESH_MS = 20_000;
 /** away at least this long → switch straight away on return */
 const AWAY_MS = 30_000;
 

@@ -82,6 +82,15 @@ export const RELEASES: Release[] = [
     ],
     steps: [],
   },
+  {
+    id: '2026-12-22-sharing',
+    title: 'What’s new',
+    points: [
+      { icon: 'pulse', text: 'Location sharing now repairs itself and shows its status in Settings' },
+      { icon: 'navigate', text: 'More reliable updates when the app is closed' },
+    ],
+    steps: [],
+  },
 ];
 
 const SEEN_KEY = 'fh.releaseSeen.v1';

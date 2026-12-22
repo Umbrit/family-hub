@@ -5,9 +5,9 @@
  * file is imported first thing in the root layout, so it is registered even
  * when the OS relaunches the app headlessly to deliver locations.
  *
- * Points are uploaded in batches to the `report_locations` RPC. If the network
- * is down they are queued in AsyncStorage and sent with the next batch, so no
- * arrivals/departures are lost in tunnels or dead zones.
+ * Points go through the upload queue (uploadQueue.ts): saved first, sent in
+ * small batches with deadlines, retried whatever happens. Nothing in here may
+ * wait forever on the network.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Battery from 'expo-battery';
@@ -17,6 +17,7 @@ import { Platform } from 'react-native';
 import { deviceId, isStandby, markFromServer } from './device';
 import { deliverLocalNotifications } from './localAlerts';
 import { ensureServerConfig, supabase } from './supabase';
+import { createUploader, distanceM, QUEUE_KEY, type Health, type Point, type SendResult } from './uploadQueue';
 
 export const LOCATION_TASK = 'family-hub-location';
 const DIAG_KEY = 'fh.bgDiag.v1';
@@ -32,27 +33,40 @@ export async function diag(line: string) {
     // diagnostics must never break sharing
   }
 }
+const DIAG_SENT_KEY = 'fh.bgDiagSent.v1';
+/** The trail to send: only when something went wrong, or at most every 12 hours as a health sample. */
 export async function takeDiag(): Promise<string[]> {
   try {
     const raw = await AsyncStorage.getItem(DIAG_KEY);
+    const lines = raw ? (JSON.parse(raw) as string[]) : [];
+    if (lines.length === 0) return [];
+    const trouble = lines.some((l) => /fail|error|timeout|timed out|stuck|skipped|threw|no session|no server/i.test(l));
+    const sentAt = Number((await AsyncStorage.getItem(DIAG_SENT_KEY)) ?? 0);
+    if (!trouble && Date.now() - sentAt < 12 * 3600_000) return [];
     await AsyncStorage.removeItem(DIAG_KEY);
-    return raw ? (JSON.parse(raw) as string[]) : [];
+    await AsyncStorage.setItem(DIAG_SENT_KEY, String(Date.now()));
+    return lines;
   } catch {
     return [];
   }
 }
-const QUEUE_KEY = 'fh.locationQueue.v1';
+
+/** Never wait longer than `ms` for something that talks to the network or the OS. */
+export function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const t = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} timed out`)), ms);
+  });
+  return Promise.race([p, t]).finally(() => clearTimeout(timer));
+}
+
 const SAVER_KEY = 'fh.batterySaver';
-const MAX_QUEUE = 2000;
 const LAST_KEPT_KEY = 'fh.lastKept.v1';
 // when uploads started failing (no signal / airplane mode): extra evidence of a flight
 const OFFLINE_KEY = 'fh.offlineSince.v1';
-// While stationary, upload a heartbeat this often (Android wakes us every 30 s
-// so alerts can be delivered without Firebase; we don't need every fix).
+// While stationary, upload a heartbeat this often.
 const HEARTBEAT_MS = 4 * 60 * 1000;
 const MIN_MOVE_M = 20;
-
-type Point = { lat: number; lng: number; accuracy: number | null; speed: number | null; heading: number | null; alt?: number | null; t: number };
 
 function toPoint(l: Location.LocationObject): Point {
   return {
@@ -66,18 +80,9 @@ function toPoint(l: Location.LocationObject): Point {
   };
 }
 
-async function readQueue(): Promise<Point[]> {
-  try {
-    const raw = await AsyncStorage.getItem(QUEUE_KEY);
-    return raw ? (JSON.parse(raw) as Point[]) : [];
-  } catch {
-    return [];
-  }
-}
-
 async function powerInfo(): Promise<{ level: number | null; charging: boolean | null }> {
   try {
-    const s = await Battery.getPowerStateAsync();
+    const s = await withTimeout(Battery.getPowerStateAsync(), 5000, 'battery');
     const level = s.batteryLevel >= 0 ? s.batteryLevel : null;
     const charging = s.batteryState === Battery.BatteryState.CHARGING || s.batteryState === Battery.BatteryState.FULL;
     return { level, charging };
@@ -86,32 +91,59 @@ async function powerInfo(): Promise<{ level: number | null; charging: boolean | 
   }
 }
 
-let uploading: Promise<void> | null = null;
-
-/** Queue points and try to upload everything pending. Safe to call concurrently. */
-let queueLock: Promise<unknown> = Promise.resolve();
-/** Run queue read-modify-write steps one at a time so concurrent batches never drop points. */
-function withQueueLock<T>(fn: () => Promise<T>): Promise<T> {
-  const run = queueLock.then(fn, fn);
-  queueLock = run.catch(() => undefined);
-  return run;
+/** one batch to the server; the queue decides what to do with the answer */
+async function sendBatch(batch: Point[]): Promise<SendResult> {
+  if (!(await withTimeout(ensureServerConfig(), 8000, 'config'))) return { ok: false, permanent: false, message: 'no server config' };
+  const { data } = await withTimeout(supabase.auth.getSession(), 15_000, 'session');
+  if (!data.session) return { ok: false, permanent: false, message: 'no session' };
+  const power = await powerInfo();
+  const offlineSince = (await AsyncStorage.getItem(OFFLINE_KEY).catch(() => null)) ?? null;
+  const { data: res, error } = await supabase.rpc('report_locations', {
+    p_points: batch,
+    p_battery: power.level,
+    p_charging: power.charging,
+    p_device: await deviceId(),
+    p_offline_since: offlineSince,
+  });
+  if (error) {
+    if (!offlineSince) await AsyncStorage.setItem(OFFLINE_KEY, new Date().toISOString()).catch(() => undefined);
+    const code = String((error as { code?: string }).code ?? '');
+    // 22xxx / 23xxx: the server refuses this data itself. Everything else (network, timeouts,
+    // auth, server busy) is temporary.
+    return { ok: false, permanent: /^2[23]/.test(code), message: `${code} ${error.message ?? 'error'}`.trim() };
+  }
+  await AsyncStorage.removeItem(OFFLINE_KEY).catch(() => undefined);
+  const r = res as { device?: string; accepted?: number; skipped?: number } | null;
+  if (r?.skipped) await diag(`upload: server skipped ${r.skipped} point(s)`);
+  return { ok: true, device: r?.device };
 }
 
-export async function reportPoints(points: Point[]): Promise<void> {
-  await withQueueLock(async () => {
-    const queued = await readQueue();
-    const all = [...queued, ...points].sort((a, b) => a.t - b.t).slice(-MAX_QUEUE);
-    await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(all));
-  });
-  if (uploading) return uploading;
-  uploading = flushQueue()
-    .catch(async (e) => {
-      await diag(`upload: threw ${e instanceof Error ? e.message : e}`);
-    })
-    .finally(() => {
-    uploading = null;
-  });
-  return uploading;
+const uploader = createUploader({
+  storage: AsyncStorage,
+  send: sendBatch,
+  log: (line) => void diag(line),
+  onInactive: (state) => {
+    // another phone on this account is the active one: this one goes quiet
+    markFromServer(state);
+    stopSharing().catch(() => undefined);
+  },
+});
+
+/** Save points and try to send everything waiting. Never waits longer than ~35 s. */
+export function reportPoints(points: Point[]): Promise<void> {
+  return uploader.report(points);
+}
+
+/** Retry sending whatever is waiting (replaces an upload that stopped answering). */
+export function flushNow(): Promise<void> {
+  return uploader.flush();
+}
+
+export type SharingHealth = Health & { serviceRunning: boolean; checkedAt: number };
+export async function getSharingHealth(): Promise<SharingHealth> {
+  const h = await uploader.health();
+  const serviceRunning = await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK).catch(() => false);
+  return { ...h, serviceRunning, checkedAt: Date.now() };
 }
 
 /** Drop fixes that add nothing (phone sitting still), keep moves + periodic heartbeat. */
@@ -125,7 +157,7 @@ async function thin(points: Point[]): Promise<Point[]> {
   }
   const kept: Point[] = [];
   for (const p of [...points].sort((a, b) => a.t - b.t)) {
-    const moved = last ? metres(last, p) : Infinity;
+    const moved = last ? distanceM(last, p) : Infinity;
     if (!last || moved >= MIN_MOVE_M || (p.speed ?? 0) >= 2 || p.t - last.t >= HEARTBEAT_MS) {
       kept.push(p);
       last = p;
@@ -133,52 +165,6 @@ async function thin(points: Point[]): Promise<Point[]> {
   }
   if (last) await AsyncStorage.setItem(LAST_KEPT_KEY, JSON.stringify(last));
   return kept;
-}
-
-function metres(a: Point, b: Point): number {
-  const r = (d: number) => (d * Math.PI) / 180;
-  const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2;
-  return 2 * 6371000 * Math.asin(Math.sqrt(h));
-}
-
-async function flushQueue(): Promise<void> {
-  if (!(await ensureServerConfig())) return void (await diag('upload: no server config'));
-  const { data } = await supabase.auth.getSession();
-  if (!data.session) return void (await diag('upload: no session'));
-  let pending = await readQueue();
-  while (pending.length > 0) {
-    const batch = pending.slice(0, 400);
-    const power = await powerInfo();
-    const { data: res, error } = await supabase.rpc('report_locations', {
-      p_points: batch,
-      p_battery: power.level,
-      p_charging: power.charging,
-      p_device: await deviceId(),
-      p_offline_since: (await AsyncStorage.getItem(OFFLINE_KEY).catch(() => null)) ?? null,
-    });
-    if (error) {
-      await diag(`upload: error ${error.message ?? error.code ?? 'unknown'} (${batch.length} pts)`);
-      // keep queued; retried with the next location update
-      if (!(await AsyncStorage.getItem(OFFLINE_KEY).catch(() => null))) await AsyncStorage.setItem(OFFLINE_KEY, new Date().toISOString()).catch(() => undefined);
-      return;
-    }
-    await AsyncStorage.removeItem(OFFLINE_KEY).catch(() => undefined);
-    await diag(`upload: ok ${batch.length} pts → ${JSON.stringify(res)}`);
-    const dev = (res as { device?: string } | null)?.device;
-    if (dev === 'standby' || dev === 'removed') {
-      // another phone on this account is the active one: this one goes quiet
-      await AsyncStorage.removeItem(QUEUE_KEY).catch(() => undefined);
-      markFromServer(dev);
-      await stopSharing().catch(() => undefined);
-      return;
-    }
-    const sentMax = batch[batch.length - 1].t;
-    pending = await withQueueLock(async () => {
-      const rest = (await readQueue()).filter((p) => p.t > sentMax);
-      await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(rest));
-      return rest;
-    });
-  }
 }
 
 // ---------- how often to ask for a fix ----------
@@ -198,7 +184,7 @@ async function anyoneWatching(): Promise<boolean> {
   if (Date.now() - lastWatchCheck < 15_000) return watched;
   lastWatchCheck = Date.now();
   try {
-    const { data, error } = await supabase.rpc('circle_watched');
+    const { data, error } = await withTimeout(Promise.resolve(supabase.rpc('circle_watched')), 10_000, 'watch check');
     if (!error) watched = data === true;
   } catch {
     // keep the last answer
@@ -206,17 +192,14 @@ async function anyoneWatching(): Promise<boolean> {
   return watched;
 }
 
-TaskManager.defineTask<{ locations: Location.LocationObject[] }>(LOCATION_TASK, async ({ data, error }) => {
-  if (error || !data?.locations?.length) {
-    await diag(`task: ${error ? `error ${String((error as { message?: string }).message ?? error)}` : 'empty'}`);
-    return;
-  }
-  await diag(`task: ${data.locations.length} fix(es) acc ${Math.round(data.locations[data.locations.length - 1].coords.accuracy ?? -1)}`);
+let ticks = 0;
+async function handleLocations(locations: Location.LocationObject[]): Promise<void> {
   try {
     const live = await anyoneWatching();
-    const pts = live ? data.locations.map(toPoint) : await thin(data.locations.map(toPoint));
+    const pts = live ? locations.map(toPoint) : await thin(locations.map(toPoint));
+    // a line in the trail about once a minute is enough to see the service is alive
+    if (ticks++ % 6 === 0) await diag(`task: alive, ${locations.length} fix acc ${Math.round(locations[locations.length - 1].coords.accuracy ?? -1)}, kept ${pts.length}${live ? ' (live)' : ''}`);
     if (pts.length) await reportPoints(pts);
-    await diag(`task: kept ${pts.length}${live ? ' (live)' : ''}`);
   } catch (e) {
     await diag(`task: failed ${e instanceof Error ? e.message : e}`);
   }
@@ -225,6 +208,15 @@ TaskManager.defineTask<{ locations: Location.LocationObject[] }>(LOCATION_TASK, 
   } catch {
     // ignore
   }
+}
+
+TaskManager.defineTask<{ locations: Location.LocationObject[] }>(LOCATION_TASK, async ({ data, error }) => {
+  if (error || !data?.locations?.length) {
+    await diag(`task: ${error ? `error ${String((error as { message?: string }).message ?? error)}` : 'empty'}`);
+    return;
+  }
+  // the task must always hand control back: never let a slow network hold it
+  await withTimeout(handleLocations(data.locations), 50_000, 'location task').catch((e) => diag(`task: ${e instanceof Error ? e.message : e}`));
 });
 
 /**
@@ -237,7 +229,7 @@ export function startLiveWatch(): () => void {
   let sub: Location.LocationSubscription | null = null;
   let stopped = false;
   let lastSent: Point | null = null;
-  const ping = () => supabase.rpc('set_watching').then(() => undefined, () => undefined);
+  const ping = () => Promise.resolve(supabase.rpc('set_watching')).then(() => undefined, () => undefined);
   ping();
   const timer = setInterval(ping, 20_000);
   Promise.all([Location.getForegroundPermissionsAsync(), isStandby()])
@@ -246,7 +238,7 @@ export function startLiveWatch(): () => void {
       sub = await Location.watchPositionAsync({ accuracy: Location.Accuracy.High, timeInterval: 1000, distanceInterval: 0 }, (loc) => {
         const pt = toPoint(loc);
         // standing still: a heartbeat every 15 s is plenty
-        if (lastSent && metres(lastSent, pt) < 3 && (pt.speed ?? 0) < 0.5 && pt.t - lastSent.t < 15_000) return;
+        if (lastSent && distanceM(lastSent, pt) < 3 && (pt.speed ?? 0) < 0.5 && pt.t - lastSent.t < 15_000) return;
         lastSent = pt;
         reportPoints([pt]).catch(() => undefined);
       });
@@ -380,16 +372,32 @@ export async function getAndReportNow(): Promise<Location.LocationObject | null>
   const fg = await Location.getForegroundPermissionsAsync();
   if (fg.status !== 'granted' || (await isStandby())) return null;
   try {
-    const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+    // no GPS signal can't hold this up: fall back to the last known spot after 12 s
+    const loc = await withTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }), 12_000, 'GPS fix');
     await reportPoints([toPoint(loc)]);
     return loc;
   } catch {
-    const last = await Location.getLastKnownPositionAsync();
+    const last = await Location.getLastKnownPositionAsync().catch(() => null);
     if (last) await reportPoints([toPoint(last)]).catch(() => undefined);
     return last;
   }
 }
 
+/**
+ * Called whenever the app comes to the front: gets sharing back on its feet no matter what state
+ * it was in. Restarts anything stuck, re-registers the background service if it isn't running,
+ * and re-sends anything waiting.
+ */
+export async function healSharing(): Promise<void> {
+  const state = await getPermissionState().catch(() => 'denied' as PermissionState);
+  if (state === 'denied' || state === 'undetermined' || (await isStandby())) return;
+  const h = await getSharingHealth();
+  const quiet = !h.lastOk || Date.now() - new Date(h.lastOk).getTime() > 5 * 60_000;
+  if (!h.serviceRunning || quiet) await refreshSharing().catch(() => undefined);
+  await flushNow();
+}
+
 export async function clearQueue(): Promise<void> {
-  await AsyncStorage.removeItem(QUEUE_KEY);
+  await uploader.clear();
+  await AsyncStorage.removeItem(QUEUE_KEY).catch(() => undefined);
 }
