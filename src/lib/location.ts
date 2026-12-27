@@ -14,12 +14,25 @@ import * as Battery from 'expo-battery';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
+import { engine, sessionRunning, startEngine, startWatcher, stopEngine, type WatchOptions } from './backgroundEngine';
+import { installBackgroundTimers, pumpTimers } from './backgroundTimers';
 import { deviceId, isStandby, markFromServer } from './device';
 import { deliverLocalNotifications } from './localAlerts';
 import { ensureServerConfig, supabase } from './supabase';
 import { createUploader, distanceM, QUEUE_KEY, type Health, type Point, type SendResult } from './uploadQueue';
 
+// network deadlines must keep working while the app is closed
+if (Platform.OS === 'android') {
+  try {
+    installBackgroundTimers();
+  } catch {
+    // the app must start regardless
+  }
+}
+
 export const LOCATION_TASK = 'family-hub-location';
+/** Android safety net: a slow location task without its own service */
+export const NET_TASK = 'family-hub-location-net';
 const DIAG_KEY = 'fh.bgDiag.v1';
 
 /** short trail of what the background task did, sent to the developer on the next app open */
@@ -27,7 +40,7 @@ export async function diag(line: string) {
   try {
     const raw = await AsyncStorage.getItem(DIAG_KEY);
     const list = raw ? (JSON.parse(raw) as string[]) : [];
-    list.push(`${new Date().toISOString().slice(11, 19)} ${line}`);
+    list.push(`${new Date().toISOString().slice(5, 19)} ${line}`);
     await AsyncStorage.setItem(DIAG_KEY, JSON.stringify(list.slice(-40)));
   } catch {
     // diagnostics must never break sharing
@@ -142,7 +155,7 @@ export function flushNow(): Promise<void> {
 export type SharingHealth = Health & { serviceRunning: boolean; checkedAt: number };
 export async function getSharingHealth(): Promise<SharingHealth> {
   const h = await uploader.health();
-  const serviceRunning = await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK).catch(() => false);
+  const serviceRunning = sessionRunning() || (await legacyStarted());
   return { ...h, serviceRunning, checkedAt: Date.now() };
 }
 
@@ -180,8 +193,8 @@ const BACKGROUND_MS = 10_000;
 // every 15 s, so it picks up within seconds of someone opening the app.
 let lastWatchCheck = 0;
 let watched = false;
-async function anyoneWatching(): Promise<boolean> {
-  if (Date.now() - lastWatchCheck < 15_000) return watched;
+async function checkWatching(): Promise<void> {
+  if (Date.now() - lastWatchCheck < 15_000) return;
   lastWatchCheck = Date.now();
   try {
     const { data, error } = await withTimeout(Promise.resolve(supabase.rpc('circle_watched')), 10_000, 'watch check');
@@ -189,19 +202,19 @@ async function anyoneWatching(): Promise<boolean> {
   } catch {
     // keep the last answer
   }
-  return watched;
 }
 
 let ticks = 0;
-async function handleLocations(locations: Location.LocationObject[]): Promise<void> {
+async function handlePoints(points: Point[], source: 'task' | 'watch' | 'net'): Promise<void> {
   try {
-    const live = await anyoneWatching();
-    const pts = live ? locations.map(toPoint) : await thin(locations.map(toPoint));
+    await withTimeout(checkWatching(), 4000, 'watch check').catch(() => undefined);
+    const live = watched;
+    const pts = live ? points : await thin(points);
     // a line in the trail about once a minute is enough to see the service is alive
-    if (ticks++ % 6 === 0) await diag(`task: alive, ${locations.length} fix acc ${Math.round(locations[locations.length - 1].coords.accuracy ?? -1)}, kept ${pts.length}${live ? ' (live)' : ''}`);
+    if (ticks++ % 6 === 0) await diag(`${source}: alive, ${points.length} fix acc ${Math.round(points[points.length - 1].accuracy ?? -1)}, kept ${pts.length}${live ? ' (live)' : ''}`);
     if (pts.length) await reportPoints(pts);
   } catch (e) {
-    await diag(`task: failed ${e instanceof Error ? e.message : e}`);
+    await diag(`${source}: failed ${e instanceof Error ? e.message : e}`);
   }
   try {
     await deliverLocalNotifications();
@@ -216,8 +229,57 @@ TaskManager.defineTask<{ locations: Location.LocationObject[] }>(LOCATION_TASK, 
     return;
   }
   // the task must always hand control back: never let a slow network hold it
-  await withTimeout(handleLocations(data.locations), 50_000, 'location task').catch((e) => diag(`task: ${e instanceof Error ? e.message : e}`));
+  pumpTimers();
+  await withTimeout(handlePoints(data.locations.map(toPoint), 'task'), 50_000, 'location task').catch((e) => diag(`task: ${e instanceof Error ? e.message : e}`));
 });
+
+// ---------- Android's newer engine (see backgroundEngine.ts) ----------
+let lastWatchFix = 0;
+function onWatchPoint(p: Point) {
+  lastWatchFix = Date.now();
+  pumpTimers();
+  handlePoints([p], 'watch').catch(() => undefined);
+}
+
+const watchOptions = (saver: boolean): WatchOptions => ({
+  saver,
+  intervalMs: saver ? 60_000 : BACKGROUND_MS,
+  onPoint: onWatchPoint,
+  log: (l) => void diag(l),
+});
+
+// Safety net, about every 5 minutes. Normally the watcher has already sent everything and this
+// returns at once. If the watcher went silent it is replaced; if Android ended the app, this is
+// what wakes it up to report.
+const NET_MS = 5 * 60_000;
+TaskManager.defineTask<{ locations: Location.LocationObject[] }>(NET_TASK, async ({ data, error }) => {
+  pumpTimers();
+  if (error || !data?.locations?.length) return;
+  const saver = await isBatterySaver().catch(() => false);
+  if (Date.now() - lastWatchFix < (saver ? 180_000 : 60_000)) return;
+  if (sessionRunning()) {
+    await diag('net: watcher silent, replacing it');
+    try {
+      startWatcher(watchOptions(saver));
+    } catch (e) {
+      await diag(`net: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+  await withTimeout(handlePoints(data.locations.map(toPoint), 'net'), 50_000, 'net task').catch((e) => diag(`net: ${e instanceof Error ? e.message : e}`));
+});
+
+async function startNet(): Promise<void> {
+  try {
+    if (await Location.hasStartedLocationUpdatesAsync(NET_TASK)) return;
+    await Location.startLocationUpdatesAsync(NET_TASK, { accuracy: Location.Accuracy.High, timeInterval: NET_MS, distanceInterval: 0 });
+  } catch (e) {
+    await diag(`net: ${e instanceof Error ? e.message : e}`);
+  }
+}
+
+async function legacyStarted(): Promise<boolean> {
+  return Location.hasStartedLocationUpdatesAsync(LOCATION_TASK).catch(() => false);
+}
 
 /**
  * While the app is open: report your own position about every second (so the
@@ -258,7 +320,7 @@ export async function isBatterySaver(): Promise<boolean> {
 
 export async function setBatterySaver(on: boolean): Promise<void> {
   await AsyncStorage.setItem(SAVER_KEY, on ? '1' : '0');
-  if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK).catch(() => false)) {
+  if (sessionRunning() || (await legacyStarted())) {
     await startSharing(true);
   }
 }
@@ -282,29 +344,55 @@ export async function requestPermissions(): Promise<PermissionState> {
 
 let lastRefresh = 0;
 /**
- * Call when the app is in the foreground. On Android the background service
- * (the "Location on" notification) can only be started while the app is visible,
- * and a location task that was registered without it quietly gets only a few
- * updates an hour. So every time the app is opened we re-register it here, which
- * guarantees the service is really running (at most every 3 minutes).
+ * Call when the app is in the foreground: Android only lets the background service (the
+ * "Location on" notification) start while the app is visible. A service that is confirmed
+ * running is left alone (checked at most every 3 minutes).
  */
 export async function refreshSharing(force = false): Promise<boolean> {
-  if (!force && Date.now() - lastRefresh < 3 * 60_000) return true;
+  if (!force && Date.now() - lastRefresh < 3 * 60_000 && (!engine() || sessionRunning())) return true;
   lastRefresh = Date.now();
   return startSharing(true);
 }
 
 /** Start (or restart with new settings) continuous background sharing. */
-export async function startSharing(restart = false): Promise<boolean> {
+export function startSharing(restart = false): Promise<boolean> {
+  // One at a time. Opening the app asks twice at once, and overlapping stop/start pairs let the
+  // first one's late callback stop the service the second had just started.
+  const run = starting.then(() => startNow(restart));
+  // a start the phone never answers must not block the ones after it
+  starting = withTimeout(run, 40_000, 'start').then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+let starting: Promise<void> = Promise.resolve();
+
+async function startNow(restart: boolean): Promise<boolean> {
   const state = await getPermissionState();
   if (state === 'denied' || state === 'undetermined') return false;
   if (Platform.OS === 'web') return false;
   if (await isStandby()) {
-    await stopSharing().catch(() => undefined);
+    await stopNow().catch(() => undefined);
     return false;
   }
 
-  const started = await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK).catch(() => false);
+  const started = await legacyStarted();
+  if (engine()) {
+    const saver = await isBatterySaver();
+    await hideServiceNotification();
+    try {
+      const was = sessionRunning();
+      await startEngine({ ...watchOptions(saver), quiet: Date.now() - lastWatchFix > (saver ? 180_000 : 45_000) });
+      if (!was) await diag(`service running, perm=${state} saver=${saver}`);
+      await startNet();
+      // the old engine is only retired once the new service is confirmed running
+      if (started) await Location.stopLocationUpdatesAsync(LOCATION_TASK).catch(() => undefined);
+      return true;
+    } catch (e) {
+      await diag(`service FAILED, using the old one: ${e instanceof Error ? e.message : e}`);
+    }
+  }
   if (started && !restart) return true;
   if (started) await Location.stopLocationUpdatesAsync(LOCATION_TASK).catch(() => undefined);
 
@@ -346,7 +434,7 @@ async function hideServiceNotification() {
   if (Platform.OS !== 'android') return;
   try {
     const Notifications = await import('expo-notifications');
-    for (const id of ['com.familyhub.app', 'unversioned'].map((app) => `${app}:${LOCATION_TASK}`)) {
+    for (const id of ['expo.location.next.notification.channel', ...['com.familyhub.app', 'unversioned'].map((app) => `${app}:${LOCATION_TASK}`)]) {
       await Notifications.setNotificationChannelAsync(id, {
         name: 'Location sharing',
         description: 'Keeps your location up to date for your family',
@@ -361,9 +449,16 @@ async function hideServiceNotification() {
   }
 }
 
-export async function stopSharing(): Promise<void> {
-  if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK).catch(() => false)) {
-    await Location.stopLocationUpdatesAsync(LOCATION_TASK);
+export function stopSharing(): Promise<void> {
+  const run = starting.then(stopNow); // after any start still in progress, so "off" always wins
+  starting = withTimeout(run, 20_000, 'stop').catch(() => undefined);
+  return run;
+}
+
+async function stopNow(): Promise<void> {
+  await stopEngine();
+  for (const name of [NET_TASK, LOCATION_TASK]) {
+    if (await Location.hasStartedLocationUpdatesAsync(name).catch(() => false)) await Location.stopLocationUpdatesAsync(name);
   }
 }
 

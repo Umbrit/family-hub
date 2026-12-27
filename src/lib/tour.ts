@@ -91,6 +91,12 @@ export const RELEASES: Release[] = [
     ],
     steps: [],
   },
+  {
+    id: '2026-12-27-background',
+    title: 'What’s new',
+    points: [{ icon: 'navigate', text: 'Location keeps updating when the app is closed, including on newer Android phones' }],
+    steps: [],
+  },
 ];
 
 const SEEN_KEY = 'fh.releaseSeen.v1';
