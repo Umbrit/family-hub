@@ -19,6 +19,10 @@ import android.hardware.TriggerEventListener
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -41,6 +45,9 @@ import com.google.android.gms.location.Priority
  * Moving: a fix every 10 s (5 s while family are watching the map, 1 s while the app is open).
  * Still: Wi-Fi/mobile positions once a minute (no GPS, so it costs next to nothing); the phone's
  * own motion sensor, a geofence or a changed position switches straight back to moving.
+ * None of those can be relied on alone (Play services repeats an old position, freshly dated, when
+ * it has no Wi-Fi or mobile fix), so while still, GPS also takes a quick look: when a position is
+ * vague, when Wi-Fi drops or changes, when the phone is picked up, and every 10 minutes anyway.
  * Any fix worth keeping is uploaded at once.
  */
 class SharingService : Service() {
@@ -56,6 +63,8 @@ class SharingService : Service() {
   private var requestedPrecise = false
   private var requestedAt = 0L
   private var checkedAt = 0L
+  private var checkGap = CHECK_MIN_MS
+  private var lookUntil = 0L
   private var lastFixAt = 0L
   private var lastSync = 0L
 
@@ -144,6 +153,10 @@ class SharingService : Service() {
     }
     ContextCompat.registerReceiver(this, phoneEvents, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     armMotion()
+    runCatching {
+      val wifi = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
+      getSystemService(ConnectivityManager::class.java).registerNetworkCallback(wifi, network)
+    }
     request()
     Wake.nets(this)
     onTick("begin")
@@ -153,7 +166,10 @@ class SharingService : Service() {
   private val phoneEvents = object : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
       // unlocking it or plugging it in/out means someone is there (the screen can light up by itself)
-      if (i.action in setOf(Intent.ACTION_USER_PRESENT, Intent.ACTION_POWER_CONNECTED, Intent.ACTION_POWER_DISCONNECTED)) store.set(Store.ACTIVE, System.currentTimeMillis().toString())
+      if (i.action in setOf(Intent.ACTION_USER_PRESENT, Intent.ACTION_POWER_CONNECTED, Intent.ACTION_POWER_DISCONNECTED)) {
+        store.set(Store.ACTIVE, System.currentTimeMillis().toString())
+        lookSoon()
+      }
       onTick("phone")
     }
   }
@@ -164,6 +180,7 @@ class SharingService : Service() {
     val saver = store.flag(Store.SAVER)
     return when {
       now < openUntil -> if (moving) 1_000 else 5_000
+      now < lookUntil -> 5_000
       moving && store.flag(Store.WATCHED) -> 5_000
       moving -> if (saver) 30_000 else 10_000
       store.flag(Store.WATCHED) -> 15_000
@@ -172,7 +189,7 @@ class SharingService : Service() {
   }
 
   /** GPS only when it's needed: on the move, or while someone is looking */
-  private fun precise() = moving || SystemClock.elapsedRealtime() < openUntil || store.flag(Store.WATCHED)
+  private fun precise() = moving || SystemClock.elapsedRealtime() < maxOf(openUntil, lookUntil) || store.flag(Store.WATCHED)
 
   @SuppressLint("MissingPermission")
   private fun request(force: Boolean = false) {
@@ -197,7 +214,11 @@ class SharingService : Service() {
   }
 
   private fun setMoving(on: Boolean) {
-    if (on) movingUntil = SystemClock.elapsedRealtime() + 3 * 60_000
+    if (on) {
+      movingUntil = SystemClock.elapsedRealtime() + 5 * 60_000
+      checkGap = CHECK_MIN_MS
+      lookUntil = 0
+    }
     if (moving == on) return
     moving = on
     if (!on) {
@@ -222,6 +243,24 @@ class SharingService : Service() {
     }
   }
 
+  /** a quick GPS look while still: up to 30 seconds, less if it answers sooner */
+  private fun look() {
+    if (moving) return
+    checkedAt = SystemClock.elapsedRealtime()
+    lookUntil = checkedAt + 30_000
+    request()
+    main.postDelayed({ request() }, 31_000)
+  }
+
+  private fun lookSoon() {
+    if (!moving && SystemClock.elapsedRealtime() - checkedAt > 60_000) look()
+  }
+
+  private val network = object : ConnectivityManager.NetworkCallback() {
+    override fun onAvailable(n: Network) = main.post { lookSoon() }.let { }
+    override fun onLost(n: Network) = main.post { lookSoon() }.let { }
+  }
+
   private fun onFix(l: Location, fromBackup: Boolean = false) {
     if (!fromBackup && backup) {
       store.log("Play services is back")
@@ -235,10 +274,17 @@ class SharingService : Service() {
     if (left || (l.hasSpeed() && l.speed >= 1.2f && acc <= 25)) setMoving(true)
     if (a == null || (left && acc <= 60) || (!left && acc < a.accuracy)) anchor = l
     if (moving && lastFixAt > movingUntil) setMoving(false)
-    // only a rough idea of where we are while still: check with GPS now and then, so a slow move can't be missed
-    if (!moving && acc > 60 && lastFixAt - checkedAt > 5 * 60_000) {
-      checkedAt = lastFixAt
-      askOnce()
+    if (!moving) {
+      if (acc <= 30 && requestedPrecise && lookUntil > 0) {
+        // GPS had its look and we're still here
+        lookUntil = 0
+        checkGap = CHECK_MIN_MS
+      } else if (acc > 60 && lastFixAt - checkedAt > checkGap) {
+        // no answer from GPS either (deep indoors): ask less and less often
+        checkGap = minOf(checkGap * 2, CHECK_MAX_MS)
+        look()
+      }
+      request()
     }
     // sitting still: report the best position we had here, not each one's wobble
     val spot = anchor
@@ -258,7 +304,7 @@ class SharingService : Service() {
     awakeAnyway() -> POLL_MS
     store.flag(Store.SAVER) -> 5 * 60_000
     // waking the mobile radio costs more than Wi-Fi does
-    (getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).isActiveNetworkMetered -> 2 * 60_000
+    getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered -> 2 * 60_000
     else -> 60_000
   }
 
@@ -280,6 +326,7 @@ class SharingService : Service() {
     if (reason == "fence") setMoving(true)
     // (no position at all yet: keep GPS going, up to 10 minutes)
     if (moving && now > movingUntil + if (anchor == null) 8 * 60_000 else 0) setMoving(false)
+    if (!moving && now - checkedAt > CHECK_MAX_MS) look()
     request()
     // fixes have dried up (Play services restarted, a stuck request): ask again from scratch
     val quiet = now - maxOf(lastFixAt, requestedAt)
@@ -297,7 +344,7 @@ class SharingService : Service() {
   @SuppressLint("MissingPermission")
   private fun askOnce() {
     runCatching {
-      fused.getCurrentLocation(CurrentLocationRequest.Builder().setPriority(Priority.PRIORITY_HIGH_ACCURACY).setDurationMillis(25_000).setMaxUpdateAgeMillis(30_000).build(), null)
+      fused.getCurrentLocation(CurrentLocationRequest.Builder().setPriority(Priority.PRIORITY_HIGH_ACCURACY).setDurationMillis(25_000).setMaxUpdateAgeMillis(0).build(), null)
         .addOnSuccessListener { it?.let { l -> onFix(l) } }
     }
   }
@@ -332,6 +379,7 @@ class SharingService : Service() {
     main.removeCallbacksAndMessages(null)
     if (ready) {
       runCatching { unregisterReceiver(phoneEvents) }
+      runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
       runCatching { fused.removeLocationUpdates(callback) }
       setBackup(false)
       if (store.enabled) {
@@ -351,6 +399,8 @@ class SharingService : Service() {
     private const val CHANNEL = "location-quiet"
     private const val NOTE_ID = 7301
     private const val POLL_MS = 15_000L
+    private const val CHECK_MIN_MS = 60_000L
+    private const val CHECK_MAX_MS = 10 * 60_000L
 
     @Volatile private var instance: SharingService? = null
     /** until when the app counts as open on screen (this process's clock) */
