@@ -46,6 +46,6 @@ yarn-error.*
 # release signing key (keep a backup! needed to publish updates)
 /credentials/
 /android
-/family-hub.apk
+/family-hub.apk*
 /build/
 /dist-update/
