@@ -7,6 +7,8 @@ import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, V
 import { FamilyMap, MapMarker, type FamilyMapRef } from '@/components/FamilyMap';
 import { EtaSheet } from '@/components/EtaSheet';
 import { RenameSheet } from '@/components/RenameSheet';
+import { RingSheet } from '@/components/RingSheet';
+import { SafetyAlerts } from '@/components/SafetyAlerts';
 import { TourTarget } from '@/components/Tour';
 import { Avatar, BatteryBadge, Chip, Empty, SectionTitle, type IconName } from '@/components/ui';
 import { TRIP_MODE, tripMode } from '@/lib/activity';
@@ -51,6 +53,7 @@ export default function MemberDetail() {
   const [pinging, setPinging] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [etaPick, setEtaPick] = useState(false);
+  const [ringing, setRinging] = useState(false);
   const eta = etaFor(useEtaWatches(), id);
   const isMe = id === session?.user.id;
 
@@ -168,6 +171,7 @@ export default function MemberDetail() {
       />
       <RenameSheet memberId={renaming ? m.id : null} onClose={() => setRenaming(false)} />
       <EtaSheet subjectId={etaPick ? m.id : null} onClose={() => setEtaPick(false)} />
+      <RingSheet memberId={ringing ? m.id : null} name={m.display_name} onClose={() => setRinging(false)} />
       <View style={{ height: 290 }}>
         <FamilyMap
           ref={map}
@@ -216,13 +220,18 @@ export default function MemberDetail() {
 
           {!isMe ? (
             <View style={styles.actions}>
-              <Action icon="hand-left" label="Ask to check in" onPress={ping} busy={pinging} />
+              <Action icon="hand-left" label="Check in" onPress={ping} busy={pinging} />
               <View style={{ flex: 1, maxWidth: 96 }}>
                 <TourTarget id="eta-button">
                   <Action icon="time" label="Live ETA" onPress={() => setEtaPick(true)} disabled={!loc} />
                 </TourTarget>
               </View>
-              <Action icon="navigate" label="Directions" onPress={directions} disabled={!loc} />
+              <View style={{ flex: 1, maxWidth: 96 }}>
+                <TourTarget id="ring-button">
+                  <Action icon="volume-high" label="Ring" onPress={() => setRinging(true)} />
+                </TourTarget>
+              </View>
+              <Action icon="navigate" label="Navigate" onPress={directions} disabled={!loc} />
               <Action icon="chatbubbles" label="Message" onPress={() => router.navigate({ pathname: '/(tabs)/chat', params: { with: m.id, t: String(Date.now()) } })} />
             </View>
           ) : (
@@ -267,6 +276,12 @@ export default function MemberDetail() {
             <Stat icon="locate" label="Accuracy" value={loc.accuracy != null ? distance(loc.accuracy) : '—'} />
             <Stat icon="speedometer" label="Speed" value={speed(loc.speed)} />
           </View>
+        )}
+
+        {!isMe && (
+          <TourTarget id="safety-alerts">
+            <SafetyAlerts memberId={m.id} name={m.display_name} />
+          </TourTarget>
         )}
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }} style={{ marginTop: 14, marginHorizontal: -16 }}>

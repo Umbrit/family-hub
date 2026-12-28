@@ -1,6 +1,6 @@
 // '@/lib/location' must stay the first import: it registers the background
 // location task at module load (needed when the OS relaunches the app headlessly).
-import { getAndReportNow, getPermissionState, healSharing, refreshSharing, startLiveWatch, takeDiag } from '@/lib/location';
+import { getAndReportNow, getPermissionState, healSharing, offerUnrestricted, refreshSharing, startLiveWatch, takeDiag } from '@/lib/location';
 import * as Notifications from 'expo-notifications';
 import { router, SplashScreen, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -17,6 +17,7 @@ import { UIHost } from '@/components/UIHost';
 import { showWhatsNewIfNeeded } from '@/lib/tour';
 import { deliverLocalNotifications } from '@/lib/localAlerts';
 import { startAutoUpdates } from '@/lib/updates';
+import { ui } from '@/lib/ui';
 import { ensureServerConfig, isBaked } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
 import { AuthProvider, useAuth } from '@/state/auth';
@@ -153,7 +154,18 @@ function Gate() {
   // once the app is ready: explain what changed since the last time (one card per update)
   useEffect(() => {
     if (!booting && session && circles.length > 0 && permsDone) {
-      const t = setTimeout(() => showWhatsNewIfNeeded(false), 1500);
+      const t = setTimeout(async () => {
+        await offerUnrestricted(() =>
+          ui.confirm({
+            title: 'Keep location on?',
+            message: 'Tap Allow on the next screen so your family can still see you when the app is closed.',
+            confirmLabel: 'Continue',
+            cancelLabel: 'Not now',
+            icon: 'location',
+          }),
+        ).catch(() => undefined);
+        showWhatsNewIfNeeded(false);
+      }, 1500);
       return () => clearTimeout(t);
     }
   }, [booting, session, circles.length, permsDone]);

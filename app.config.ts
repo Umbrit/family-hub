@@ -7,9 +7,9 @@ const EAS_PROJECT_ID = process.env.EAS_PROJECT_ID;
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
 // Bump RUNTIME_VERSION only when native code changes (then ship a new APK);
 // JS-only changes go out silently as over-the-air updates for the same runtime.
-const RUNTIME_VERSION = '1';
-const VERSION_NAME = process.env.FH_VERSION_NAME ?? '1.1.0';
-const VERSION_CODE = Number(process.env.FH_VERSION_CODE ?? 2);
+const RUNTIME_VERSION = '2';
+const VERSION_NAME = process.env.FH_VERSION_NAME ?? '1.2.0';
+const VERSION_CODE = Number(process.env.FH_VERSION_CODE ?? 3);
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
@@ -93,6 +93,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ],
     '@maplibre/maplibre-react-native',
     './plugins/withReleaseSigning',
+    './plugins/withLocationProcess',
   ],
   experiments: { typedRoutes: false },
   extra: {

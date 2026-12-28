@@ -2,10 +2,10 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Battery from 'expo-battery';
 import * as Linking from 'expo-linking';
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, Field, type IconName } from '@/components/ui';
-import { getPermissionState, requestPermissions, startSharing, type PermissionState } from '@/lib/location';
+import { askUnrestricted, getPermissionState, requestPermissions, startSharing, type PermissionState } from '@/lib/location';
 import { getNotificationStatus, requestNotifications } from '@/lib/notifications';
 import { errorMessage, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
@@ -150,6 +150,11 @@ function PermissionsStep() {
 
   useEffect(() => {
     refresh();
+    // back from one of Android's own screens
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') refresh();
+    });
+    return () => sub.remove();
   }, []);
 
   const askLocation = async () => {
@@ -219,11 +224,11 @@ function PermissionsStep() {
         {Platform.OS === 'android' && batteryOpt && (
           <PermCard
             icon="battery-charging"
-            title="Battery optimization"
-            body={'Some phones stop apps in the background. In Settings → Battery, set Family Hub to "Unrestricted".'}
+            title="Keep running in background"
+            body="Lets your family see you when the app is closed."
             state="todo"
-            action="Open Settings"
-            onPress={() => Linking.openSettings()}
+            action="Allow"
+            onPress={() => askUnrestricted().catch(() => Linking.openSettings())}
           />
         )}
         <Button title="Continue" onPress={finish} style={{ marginTop: 8 }} />

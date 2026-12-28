@@ -97,6 +97,20 @@ export const RELEASES: Release[] = [
     points: [{ icon: 'navigate', text: 'Location keeps updating when the app is closed, including on newer Android phones' }],
     steps: [],
   },
+  {
+    id: '2026-12-28-native',
+    title: 'What’s new',
+    points: [
+      { icon: 'navigate', text: 'New background location that starts itself again if your phone stops it' },
+      { icon: 'volume-high', text: 'Ring a lost phone at full volume, even on silent (3 a day)' },
+      { icon: 'alarm', text: 'No-show alerts: know if someone hasn’t arrived on time' },
+      { icon: 'hourglass', text: 'Inactivity alerts: know if someone hasn’t moved or used their phone' },
+    ],
+    steps: [
+      { target: 'ring-button', route: ({ otherMemberId }) => (otherMemberId ? `/member/${otherMemberId}` : '/(tabs)'), text: 'Can’t find their phone? Tap Ring. Either of you can stop it.' },
+      { target: 'safety-alerts', route: ({ otherMemberId }) => (otherMemberId ? `/member/${otherMemberId}` : '/(tabs)'), text: 'Set no-show and inactivity alerts here. Only you see and get them.' },
+    ],
+  },
 ];
 
 const SEEN_KEY = 'fh.releaseSeen.v1';

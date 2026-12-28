@@ -86,6 +86,9 @@ const db: Record<string, Row[]> = {
       return { user_id: 'u-dad', lat: 51.5033 + (51.4795 - 51.5033) * f, lng: -0.2194 + (-0.2632 + 0.2194) * f + Math.sin(f * 6) * 0.002, recorded_at: ago(9 - f * 8.5) };
     }),
   ),
+  no_show_alerts: [{ id: 'ns1', owner_id: ME, subject_id: 'u-priya', place_id: 'p-school', at_time: '08:45:00', days: [1, 2, 3, 4, 5], on_date: null, grace_min: 10, enabled: true }],
+  inactivity_alerts: [{ id: 'ia1', owner_id: ME, subject_id: 'u-priya', hours: 6, enabled: true }],
+  phone_rings: [],
   push_tokens: [],
   client_errors: [],
   member_nicknames: [],

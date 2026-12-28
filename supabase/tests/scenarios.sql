@@ -694,6 +694,114 @@ select t_eq('...shown at Home at the end', (select pl.name from member_locations
 select t_clear();
 delete from place_events;
 
+-- ---------------------------------------------------------------- 10b. native background sync
+reset role;
+select t_user('Nia'), t_user('Nan'), t_user('Nob');
+do $$
+declare c circles%rowtype; k text; k2 text; r jsonb; h uuid; ring jsonb; t timestamptz;
+begin
+  perform t_as(t_id('Nia')); c := create_circle('Natives');
+  insert into places (circle_id, name, lat, lng, radius, created_by) values (c.id, 'Work', 41, -75, 150, t_id('Nia')) returning id into h;
+  perform t_as(t_id('Nan')); perform join_circle(c.invite_code);
+  perform device_status('nan-phone-1', 'moto', false);
+  k := device_key('nan-phone-1');
+  perform t_as(null); -- signed out: the phone's own key is all it has
+  perform t_eq('wrong key is refused', device_sync('nope')->>'device', 'unknown');
+  r := device_sync(k, jsonb_build_array(jsonb_build_object('lat', 40.5, 'lng', -75, 'accuracy', 8, 'speed', 0, 't', extract(epoch from now()) * 1000)), 0.5, false,
+                   null, now(), now() - interval '1 minute', '[{"t": 1798464000000, "m": "start boot"}, {"bad": 1}, 7]');
+  perform t_eq('phone key uploads without a session', r->>'accepted', '1');
+  perform t_eq('...for the right person', (select lat from member_locations where user_id = t_id('Nan')), 40.5::double precision);
+  perform t_eq('...keeps the service trail', (select count(*)::int from device_log where user_id = t_id('Nan')), 1);
+  perform t_eq('...no ring waiting', r->>'ring', null);
+
+  -- ring
+  perform set_config('request.jwt.claim.sub', t_id('Nia')::text, true);
+  r := ring_phone(t_id('Nan'));
+  perform t_eq('ring: two left after the first', r->>'left', '2');
+  perform t_eq('ring: tapping again does not use another', ring_phone(t_id('Nan'))->>'left', '2');
+  ring := device_sync(k)->'ring';
+  perform t_eq('ring: the phone is told, and by whom', ring->>'by', 'Nia');
+  perform t_eq('ring: phone reports ringing', device_ring(k, (ring->>'id')::uuid, 'ringing'), 'ringing');
+  perform t_eq('ring: not told twice', device_sync(k)->>'ring', null);
+  perform set_config('request.jwt.claim.sub', t_id('Nia')::text, true);
+  perform stop_ring((ring->>'id')::uuid);
+  perform t_eq('ring: caller can stop it', device_ring(k, (ring->>'id')::uuid, 'check'), 'stopped');
+  perform ring_phone(t_id('Nan')); update phone_rings set status = 'stopped' where status = 'waiting';
+  perform ring_phone(t_id('Nan')); update phone_rings set status = 'stopped' where status = 'waiting';
+  begin
+    perform ring_phone(t_id('Nan')); raise exception 'FAIL fourth ring allowed';
+  exception when others then perform t_eq('ring: fourth in a day is refused', sqlerrm like 'You can ring%', true); end;
+  update phone_rings set created_at = created_at - interval '25 hours';
+  perform t_eq('ring: three again the next day', rings_left(), 3);
+  begin
+    perform ring_phone(t_id('Nob')); raise exception 'FAIL ring outside family';
+  exception when others then perform t_eq('ring: only your own family', sqlerrm, 'not allowed'); end;
+
+  -- a new key replaces the old one, and a removed phone goes quiet
+  perform set_config('request.jwt.claim.sub', t_id('Nan')::text, true);
+  k2 := device_key('nan-phone-1');
+  perform t_eq('old key stops working', device_sync(k)->>'device', 'unknown');
+  perform set_config('request.jwt.claim.sub', t_id('Nan')::text, true);
+  perform forget_device_key('nan-phone-1');
+  perform t_eq('signed-out phone stops working', device_sync(k2)->>'device', 'unknown');
+
+  -- no-show. Wednesday 6 Jan 2027, London = UTC
+  t := '2027-01-06 09:00+00';
+  delete from notifications;
+  update member_locations set updated_at = t + interval '8 minutes' where user_id = t_id('Nan');
+  insert into no_show_alerts (owner_id, subject_id, place_id, at_time, days, created_at) values (t_id('Nia'), t_id('Nan'), h, '09:00', '{1,2,3,4,5}', t - interval '3 days');
+  perform t_eq('no-show: waits the extra minutes', check_no_shows(t + interval '9 minutes'), 0);
+  perform t_eq('no-show: tells you', check_no_shows(t + interval '10 minutes'), 1);
+  perform t_eq('no-show: says where and when', (select body from notifications where kind = 'no_show'), 'Nan hasn''t arrived at Work. Expected by 09:00');
+  perform t_eq('no-show: only once', check_no_shows(t + interval '11 minutes'), 0);
+  insert into member_place_state (user_id, place_id, inside, changed_at) values (t_id('Nan'), h, true, t + interval '1 day') on conflict (user_id, place_id) do update set inside = true;
+  perform t_eq('no-show: quiet when they are there', check_no_shows(t + interval '1 day 10 minutes'), 0);
+  update member_place_state set inside = false where user_id = t_id('Nan');
+  insert into place_events (place_id, circle_id, user_id, event_type, occurred_at, status) values (h, c.id, t_id('Nan'), 'arrive', t + interval '1 day 23 hours 50 minutes', 'sent');
+  perform t_eq('no-show: quiet when they came and went', check_no_shows(t + interval '2 days 10 minutes'), 0);
+  perform t_eq('no-show: nothing at the weekend', check_no_shows(t + interval '3 days 10 minutes'), 0);
+  perform t_eq('no-show: nothing stale after an outage', check_no_shows(t + interval '5 days 3 hours'), 0);
+  delete from notifications;
+  perform t_eq('no-show: next day still works', check_no_shows(t + interval '6 days 10 minutes'), 1);
+  perform t_eq('no-show: honest when the phone went quiet', (select body from notifications where kind = 'no_show'), 'Nan may not have arrived at Work. Their phone hasn''t updated since 06 Jan 09:08');
+  delete from no_show_alerts;
+  insert into no_show_alerts (owner_id, subject_id, place_id, at_time, on_date, created_at) values (t_id('Nia'), t_id('Nan'), h, '23:55', '2027-01-06', t);
+  perform t_eq('no-show: one-off just before midnight', check_no_shows('2027-01-07 00:05+00'), 1);
+  perform t_eq('no-show: one-off switches itself off', (select enabled from no_show_alerts), false);
+
+  -- inactivity: 6 hours, 08:00-22:00
+  delete from notifications; delete from member_activity;
+  insert into inactivity_alerts (owner_id, subject_id, hours, created_at) values (t_id('Nia'), t_id('Nan'), 6, t - interval '3 days');
+  perform t_eq('inactivity: nothing for a phone we know nothing about', check_inactivity(t), 0);
+  insert into member_activity values (t_id('Nan'), '2027-01-05 22:30+00');
+  perform t_eq('inactivity: a night''s sleep is not inactivity', check_inactivity('2027-01-06 08:05+00'), 0);
+  perform t_eq('inactivity: six hours into the day', check_inactivity('2027-01-06 14:00+00'), 1);
+  perform t_eq('inactivity: says since when', (select body from notifications where kind = 'inactive'), 'Nan hasn''t moved or used their phone since 05 Jan 22:30');
+  perform t_eq('inactivity: once per quiet spell', check_inactivity('2027-01-06 15:00+00'), 0);
+  update member_activity set active_at = '2027-01-06 15:10+00';
+  perform t_eq('inactivity: starts again after activity', check_inactivity('2027-01-06 21:10+00'), 1);
+  perform t_eq('inactivity: never at night', check_inactivity('2027-01-06 23:00+00'), 0);
+  delete from inactivity_alerts;
+end $$;
+
+-- people can only manage their own alerts, for their own family
+set role authenticated;
+select t_as(t_id('Nia'));
+do $$ begin
+  begin
+    insert into inactivity_alerts (subject_id) values (t_id('Nob')); raise exception 'FAIL';
+  exception when insufficient_privilege then perform t_eq('alerts: not for strangers', true, true); end;
+  insert into inactivity_alerts (subject_id) values (t_id('Nan'));
+  begin
+    perform count(*) from device_keys; perform t_eq('keys are not readable', (select count(*)::int from device_keys), 0);
+  exception when insufficient_privilege then perform t_eq('keys are not readable', 0, 0); end;
+  perform t_eq('activity times are not readable', (select count(*)::int from member_activity), 0);
+end $$;
+select t_as(t_id('Nan'));
+select t_eq('alerts: others can''t see them', (select count(*)::int from inactivity_alerts), 0);
+reset role;
+select t_clear();
+
 -- ---------------------------------------------------------------- 11. leave / delete account
 select t_as(t_id('Ben'));
 select delete_account();

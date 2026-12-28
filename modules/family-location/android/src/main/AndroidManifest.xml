@@ -1,0 +1,42 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+  <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-permission android:name="android.permission.VIBRATE" />
+  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+  <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+  <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+
+  <application>
+    <!-- Everything runs in its own small process: closing the app (or Android reclaiming its memory)
+         doesn't touch it, and it never loads React Native. -->
+    <service
+      android:name=".SharingService"
+      android:exported="false"
+      android:foregroundServiceType="location"
+      android:process=":location"
+      android:stopWithTask="false" />
+    <service
+      android:name=".WatchdogJob"
+      android:exported="false"
+      android:permission="android.permission.BIND_JOB_SERVICE"
+      android:process=":location" />
+    <receiver
+      android:name=".WakeReceiver"
+      android:exported="false"
+      android:process=":location">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+      </intent-filter>
+    </receiver>
+    <receiver android:name=".ControlReceiver" android:exported="false" android:process=":location" />
+    <receiver android:name=".RingStopReceiver" android:exported="false" android:process=":location" />
+  </application>
+</manifest>

@@ -16,7 +16,9 @@ import {
   flushNow,
   getAndReportNow,
   getPermissionState,
+  askUnrestricted,
   getSharingHealth,
+  getUnrestricted,
   refreshSharing,
   type SharingHealth,
   requestPermissions,
@@ -52,6 +54,7 @@ export default function Settings() {
   const units = useUnitChoice();
 
   const [health, setHealth] = useState<SharingHealth | null>(null);
+  const [unrestricted, setUnrestricted] = useState<boolean | null>(null);
   const refreshHealth = useCallback(() => getSharingHealth().then(setHealth).catch(() => undefined), []);
   useEffect(() => {
     refreshHealth();
@@ -59,7 +62,10 @@ export default function Settings() {
     return () => clearInterval(t);
   }, [refreshHealth]);
 
-  const refreshPerm = useCallback(() => getPermissionState().then(setPerm), []);
+  const refreshPerm = useCallback(() => {
+    getPermissionState().then(setPerm);
+    getUnrestricted().then(setUnrestricted).catch(() => undefined);
+  }, []);
   useEffect(() => {
     refreshPerm();
     isBatterySaver().then(setSaver);
@@ -253,14 +259,15 @@ export default function Settings() {
               ui.toast(v ? 'Battery saver on' : 'Battery saver off', 'info');
             }}
           />
-          {Platform.OS === 'android' && (
+          {unrestricted != null && (
             <>
               <Divider />
               <Row
                 icon="battery-charging"
+                iconColor={unrestricted ? c.accent : c.warning}
                 title="Keep running in background"
-                subtitle={'Set battery to “Unrestricted” for reliable alerts'}
-                onPress={() => Linking.openSettings()}
+                subtitle={unrestricted ? 'Allowed' : 'Tap, then choose Allow'}
+                onPress={unrestricted ? undefined : () => askUnrestricted().catch(() => Linking.openSettings())}
               />
             </>
           )}

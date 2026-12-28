@@ -3,11 +3,13 @@
  *
  * Every family alert is written to the `notifications` table by the backend.
  * When this device has no remote push token (no Firebase/Expo push configured),
- * the always-running Android location service checks that table every ~30 s and
- * shows new alerts as normal phone notifications. Zero accounts, zero cost.
+ * Android's sharing service (nativeSharing.ts) fetches new alerts and shows them as
+ * normal phone notifications. This file covers the times that service is off
+ * (sharing paused, second phone) while the app is open. Zero accounts, zero cost.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
+import { native } from './nativeSharing';
 import { ensureServerConfig, supabase } from './supabase';
 
 const SEEN_KEY = 'fh.localAlerts.seenAt';
@@ -31,6 +33,13 @@ export function deliverLocalNotifications(force = false): Promise<void> {
 
 async function run(): Promise<void> {
   if ((await AsyncStorage.getItem(REMOTE_PUSH_KEY)) === '1') return; // real push handles it
+  if (native) {
+    const s = await native.status().catch(() => null);
+    if (s?.enabled && s.running) {
+      await AsyncStorage.setItem(SEEN_KEY, new Date().toISOString()); // the service shows these; don't repeat them later
+      return;
+    }
+  }
   if (!(await ensureServerConfig())) return;
   const { data: auth } = await supabase.auth.getSession();
   const uid = auth.session?.user.id;

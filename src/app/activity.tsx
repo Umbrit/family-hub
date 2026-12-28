@@ -21,6 +21,8 @@ const KIND: Record<string, { icon: IconName; tone: (c: Colors) => string }> = {
   support: { icon: 'chatbubble-ellipses', tone: (c) => c.primary },
   eta: { icon: 'flag', tone: (c) => c.accent },
   flight: { icon: 'airplane', tone: (c) => c.primary },
+  no_show: { icon: 'alarm', tone: (c) => c.warning },
+  inactive: { icon: 'hourglass', tone: (c) => c.warning },
 };
 
 /** changes on every call so the chat screen notices a repeated request */
