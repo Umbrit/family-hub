@@ -20,7 +20,7 @@
   </div>
   <div class="card">
     <a class="btn" id="dl" href="family-hub.apk" download>Download for Android</a>
-    <p class="muted" id="ver" style="text-align:center;margin:10px 0 0">Android 7 or newer</p>
+    <p class="muted" id="ver" style="text-align:center;margin:10px 0 0">Android 8 or newer</p>
   </div>
   <div class="card">
     <h2>Install in 3 steps</h2>
@@ -29,6 +29,7 @@
       <li>If asked, allow your browser to <b>install unknown apps</b>. If Play Protect warns you, tap <b>More details → Install anyway</b>.</li>
       <li>Open Family Hub, create your account and enter your family's 6-digit code (or start a new family).</li>
     </ol>
+    <p class="muted"><b>Already have version 1.1.0?</b> Uninstall it first, this once. Then install this one and sign in as usual: your family, places and chats are kept.</p>
     <p class="muted">Updates install automatically. You never need to download it again.</p>
   </div>
   <div class="card">
@@ -49,7 +50,7 @@
     document.getElementById('code').textContent = c.slice(0, 3) + ' ' + c.slice(3);
   }
   fetch('version.json', { cache: 'no-store' }).then(r => r.json()).then(v => {
-    document.getElementById('ver').textContent = 'Version ' + v.versionName + ' · Android 7 or newer';
+    document.getElementById('ver').textContent = 'Version ' + v.versionName + ' · Android 8 or newer';
   }).catch(() => {});
 </script>
 </body>

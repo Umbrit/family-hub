@@ -69,9 +69,12 @@ else console.warn('warning: family-hub.apk not found, the download button will n
 
 // version.json drives the in-app "new APK available" prompt
 const notes = process.env.FH_NOTES ?? '';
+// FH_ANNOUNCE_CODE: keep the prompt quiet for older apps, e.g. when the signing key changed and
+// they would have to be uninstalled first (installing over the top would fail)
+const announceCode = Number(process.env.FH_ANNOUNCE_CODE ?? versionCode);
 writeFileSync(
   join(OUT, 'version.json'),
-  JSON.stringify({ versionCode, versionName, runtimeVersion: runtime, url: `${SITE}/family-hub.apk`, notes }, null, 2),
+  JSON.stringify({ versionCode: announceCode, versionName, runtimeVersion: runtime, url: `${SITE}/family-hub.apk`, notes }, null, 2),
 );
 
 if (!noOta) {

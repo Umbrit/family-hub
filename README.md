@@ -80,6 +80,8 @@ Phones download the new code in the background and switch to it the next time th
 2. Build the APK (below) and copy it to `./family-hub.apk`.
 3. `FH_NOTES="What's new" node scripts/publish.mjs`. The app shows "Update available" → one tap to install.
 
+The signing key was replaced on 28 Dec 2026 (version 1.2.0), so 1.1.0 has to be uninstalled first. While anyone is still on 1.1.0, publish with `FH_ANNOUNCE_CODE=2` so it isn't offered an update that can't install. Newer apps then aren't prompted about a new APK either, so drop it once everyone has moved.
+
 **Database changes:** run the SQL in Supabase's SQL editor (or the Management API) and add it to `supabase/migrations/`.
 
 ### Building the APK
