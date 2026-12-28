@@ -1,11 +1,12 @@
 // '@/lib/location' must stay the first import: it registers the background
 // location task at module load (needed when the OS relaunches the app headlessly).
 import { getAndReportNow, getPermissionState, healSharing, offerUnrestricted, refreshSharing, startLiveWatch, takeDiag } from '@/lib/location';
+import { Ionicons } from '@expo/vector-icons';
 import * as Notifications from 'expo-notifications';
 import { router, SplashScreen, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { AppState, Text, View } from 'react-native';
+import { AppState, Pressable, Text, View } from 'react-native';
 import type { ErrorBoundaryProps } from 'expo-router';
 import { installCrashReporter, reportError } from '@/lib/crashReport';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -182,14 +183,22 @@ function Gate() {
     <>
       <StatusBar style="auto" />
       <Stack
-        screenOptions={{
+        screenOptions={({ navigation }) => ({
+          // opened straight from a notification: there's nothing to go back to, so offer the map
+          headerLeft: navigation.canGoBack()
+            ? undefined
+            : () => (
+                <Pressable accessibilityLabel="Home" hitSlop={10} onPress={() => router.replace('/')} style={{ paddingRight: 16 }}>
+                  <Ionicons name="home" size={22} color={c.text} />
+                </Pressable>
+              ),
           headerStyle: { backgroundColor: c.bg },
           headerShadowVisible: false,
           headerTintColor: c.text,
           headerTitleStyle: { color: c.text, fontWeight: '800', fontSize: 18 },
           contentStyle: { backgroundColor: c.bg },
           headerBackButtonDisplayMode: 'minimal',
-        }}
+        })}
       >
         <Stack.Protected guard={!signedIn} redirectTo={home}>
           <Stack.Screen name="(auth)" options={{ headerShown: false }} />

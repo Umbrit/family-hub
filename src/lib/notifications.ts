@@ -37,6 +37,8 @@ export async function ensureChannels(): Promise<void> {
 
 export async function getNotificationStatus(): Promise<'granted' | 'denied' | 'undetermined'> {
   const s = await Notifications.getPermissionsAsync();
+  // Android says "denied" before anyone has been asked; while it still lets us ask, ask in the app
+  if (s.status === 'denied' && s.canAskAgain) return 'undetermined';
   return s.status as 'granted' | 'denied' | 'undetermined';
 }
 

@@ -19,7 +19,15 @@ A free, ad-free family location app for iOS and Android: a Life360 alternative w
 | 🔋 **Low-battery alerts** | Family is told when a phone drops below 15% |
 | ⏸️ **Pause sharing** | Members can pause; the family sees "Location sharing paused" |
 | 👨‍👩‍👧 **Multiple circles** | Family, grandparents, carpool… Join with a 6-character code |
+| 🔊 **Ring a phone** | Rings at full volume even on silent, 3 times a day per person |
+| ⏰ **No-show & inactivity alerts** | Know if someone hasn't arrived on time, or hasn't moved or used their phone for hours |
 | 🌙 Dark mode, battery-saver mode, offline queue (no lost arrivals in tunnels), in-app account deletion |
+
+### How background location works (Android)
+
+`modules/family-location` is a native service in its own `:location` process with no React Native in it. It takes the fixes, saves them on the phone, uploads them, shows family alerts and rings the phone. If Android ends it, any of these brings it back: Android itself, an exact alarm every minute, a geofence, low-rate location updates from Play services, a 15-minute job, start-up, or an app update. The one exception is **Force stop** in Android settings: nothing runs until the app is opened.
+
+It signs in with a per-phone key (`device_key` / `device_sync`), not the user's session. Its trail, including why Android ended it, is in the `device_log` table for 7 days.
 
 ### How "together" detection works
 
