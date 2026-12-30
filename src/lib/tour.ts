@@ -111,6 +111,15 @@ export const RELEASES: Release[] = [
       { target: 'safety-alerts', route: ({ otherMemberId }) => (otherMemberId ? `/member/${otherMemberId}` : '/(tabs)'), text: 'Set no-show and inactivity alerts here. Only you see and get them.' },
     ],
   },
+  {
+    id: '2026-12-30-day-map',
+    title: 'What’s new',
+    points: [
+      { icon: 'time', text: 'Day map: every stop and journey now shows its times' },
+      { icon: 'options', text: 'Drag the slider to go through the day and see where they were' },
+    ],
+    steps: [{ target: 'day-map', route: ({ otherMemberId }) => (otherMemberId ? `/member/${otherMemberId}` : '/(tabs)'), text: 'Tap See the day, then drag the slider. Tap anything in the list to jump to it.' }],
+  },
 ];
 
 const SEEN_KEY = 'fh.releaseSeen.v1';

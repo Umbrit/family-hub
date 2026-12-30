@@ -209,6 +209,7 @@ function Gate() {
         <Stack.Protected guard={onboarded} redirectTo={home}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="member/[id]" options={{ title: '' }} />
+          <Stack.Screen name="history/[id]" options={{ title: '' }} />
           <Stack.Screen name="place/[id]" options={{ title: 'Place' }} />
           <Stack.Screen name="list/[id]" options={{ title: 'List' }} />
           <Stack.Screen name="activity" options={{ title: 'Activity' }} />

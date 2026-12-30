@@ -33,6 +33,8 @@ type Props = {
   places?: Pick<Place, 'id' | 'lat' | 'lng' | 'radius'>[];
   path?: LatLng[];
   pathColor?: string;
+  /** a day's journeys drawn softly, with the one being looked at bold on top */
+  journeys?: { lines: LatLng[][]; active: LatLng[] | null };
   /** a planned route (live ETA), drawn on top */
   route?: LatLng[];
   onRegionChanging?: (r: RegionInfo) => void;
@@ -56,6 +58,15 @@ export function circlePolygon(lat: number, lng: number, radius: number, steps = 
   return coords;
 }
 
+function linesOf(lines: LatLng[][]): GeoJSON.FeatureCollection {
+  return {
+    type: 'FeatureCollection',
+    features: lines
+      .filter((l) => l.length > 1)
+      .map((l) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: l.map((p) => [p.lng, p.lat]) } })),
+  };
+}
+
 function toRegion(e: NativeSyntheticEvent<ViewStateChangeEvent>): RegionInfo {
   const { center, zoom, userInteraction } = e.nativeEvent;
   return { lng: center[0], lat: center[1], zoom, userInteraction };
@@ -72,6 +83,7 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
     path,
     pathColor = '#4F46E5',
     route,
+    journeys,
     onRegionChanging,
     onRegionChanged,
     mapType,
@@ -156,6 +168,10 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
     [route],
   );
 
+  const linesShape = useMemo(() => linesOf(journeys?.lines ?? []), [journeys?.lines]);
+  const activeLine = journeys?.active;
+  const activeShape = useMemo(() => linesOf(activeLine ? [activeLine] : []), [activeLine]);
+
   const pathShape = useMemo<GeoJSON.Feature | null>(
     () =>
       path && path.length > 1
@@ -221,6 +237,17 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
               layout={{ 'line-cap': 'round', 'line-join': 'round' }}
               paint={{ 'line-color': pathColor, 'line-width': 4 }}
             />
+          </GeoJSONSource>
+        )}
+        {journeys && (
+          <GeoJSONSource id="fh-day" data={linesShape}>
+            <Layer type="line" id="fh-day-line" layout={{ 'line-cap': 'round', 'line-join': 'round' }} paint={{ 'line-color': pathColor, 'line-width': 4, 'line-opacity': 0.35 }} />
+          </GeoJSONSource>
+        )}
+        {journeys && (
+          <GeoJSONSource id="fh-day-active" data={activeShape}>
+            <Layer type="line" id="fh-day-active-case" layout={{ 'line-cap': 'round', 'line-join': 'round' }} paint={{ 'line-color': '#ffffff', 'line-width': 10 }} />
+            <Layer type="line" id="fh-day-active-line" layout={{ 'line-cap': 'round', 'line-join': 'round' }} paint={{ 'line-color': pathColor, 'line-width': 6 }} />
           </GeoJSONSource>
         )}
         {children}

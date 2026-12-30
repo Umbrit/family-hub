@@ -4,36 +4,24 @@ import * as Location from 'expo-location';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { FamilyMap, MapMarker, type FamilyMapRef } from '@/components/FamilyMap';
+import { DayTimeline } from '@/components/DayTimeline';
+import { FamilyMap, MapMarker, type FamilyMapRef, type LatLng } from '@/components/FamilyMap';
 import { EtaSheet } from '@/components/EtaSheet';
 import { RenameSheet } from '@/components/RenameSheet';
 import { RingSheet } from '@/components/RingSheet';
 import { SafetyAlerts } from '@/components/SafetyAlerts';
 import { TourTarget } from '@/components/Tour';
 import { Avatar, BatteryBadge, Chip, Empty, SectionTitle, type IconName } from '@/components/ui';
-import { TRIP_MODE, tripMode } from '@/lib/activity';
-import { clockTime, dayLabel, distance, duration, haversine, joinNames, speed, timeAgo } from '@/lib/format';
+import { dayRange, useDayHistory } from '@/lib/dayHistory';
+import { clockTime, dayLabel, distance, haversine, speed, timeAgo } from '@/lib/format';
 import { etaFor, etaText, stopEta, useEtaWatches } from '@/lib/eta';
 import { memberStatus } from '@/lib/status';
 import { errorMessage, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
-import type { PlaceEvent, Trip } from '@/lib/types';
 import { ui } from '@/lib/ui';
 import { useUnits } from '@/lib/units';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
-
-type Point = { lat: number; lng: number; recorded_at: string };
-type TimelineItem = { key: string; at: string; icon: IconName; tone: string; title: string; detail?: string; accent?: string };
-
-function dayRange(offset: number) {
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
-  start.setDate(start.getDate() - offset);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 1);
-  return { start: start.toISOString(), end: end.toISOString() };
-}
 
 export default function MemberDetail() {
   const c = useColors();
@@ -45,10 +33,6 @@ export default function MemberDetail() {
   const m = memberById(id);
   const map = useRef<FamilyMapRef>(null);
   const [day, setDay] = useState(0);
-  const [path, setPath] = useState<Point[]>([]);
-  const [trips, setTrips] = useState<Trip[]>([]);
-  const [events, setEvents] = useState<PlaceEvent[]>([]);
-  const [loadingDay, setLoadingDay] = useState(true);
   const [address, setAddress] = useState<string | null>(null);
   const [pinging, setPinging] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -65,62 +49,22 @@ export default function MemberDetail() {
       .catch(() => undefined);
   }, [loc?.lat, loc?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const { segments, loading: loadingDay } = useDayHistory(id, day, places);
+  const moves = useMemo(() => segments.filter((s) => s.kind === 'move'), [segments]);
+  const journeys = useMemo(() => ({ lines: moves.map((s) => s.points as LatLng[]), active: null }), [moves]);
   useEffect(() => {
-    const { start, end } = dayRange(day);
-    setLoadingDay(true);
-    Promise.all([
-      supabase.from('location_history').select('lat,lng,recorded_at').eq('user_id', id).or('accuracy.is.null,accuracy.lte.100').gte('recorded_at', start).lt('recorded_at', end).order('recorded_at').limit(5000),
-      supabase.from('trips').select('*').eq('user_id', id).gte('started_at', start).lt('started_at', end).order('started_at', { ascending: false }),
-      supabase.from('place_events').select('*').eq('user_id', id).neq('status', 'pending').gte('occurred_at', start).lt('occurred_at', end).order('occurred_at', { ascending: false }),
-    ]).then(([h, t, e]) => {
-      // draw the route only if the person really went somewhere: GPS wobble while sitting still isn't a path
-      const raw = (h.data ?? []) as Point[];
-      const pts: Point[] = [];
-      for (const p of raw) {
-        const last = pts[pts.length - 1];
-        if (!last || haversine(last.lat, last.lng, p.lat, p.lng) >= 25) pts.push(p);
-      }
-      setPath(pts.length < 3 ? [] : pts);
-      setTrips((t.data ?? []) as Trip[]);
-      setEvents((e.data ?? []) as PlaceEvent[]);
-      setLoadingDay(false);
-      if (pts.length > 1) setTimeout(() => map.current?.fit(pts, { top: 50, left: 40, right: 40, bottom: 70 }), 250);
+    if (loadingDay) return;
+    const pts = moves.flatMap((s) => s.points);
+    const t = setTimeout(() => {
+      if (pts.length > 1) map.current?.fit(pts, { top: 50, left: 40, right: 40, bottom: 70 });
       else if (loc) map.current?.focus({ lat: loc.lat, lng: loc.lng }, 15);
-    });
-  }, [id, day]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, 250);
+    return () => clearTimeout(t);
+  }, [moves, loadingDay]); // eslint-disable-line react-hooks/exhaustive-deps
+  const newestFirst = useMemo(() => [...segments].reverse(), [segments]);
+  const openDay = (t?: number) => router.push({ pathname: '/history/[id]', params: { id, day: String(day), ...(t ? { t: String(t) } : null) } });
 
   const status = useMemo(() => (m ? memberStatus(m, places) : null), [m, places]);
-
-  const timeline = useMemo<TimelineItem[]>(() => {
-    const items: TimelineItem[] = [];
-    for (const t of trips) {
-      const pax = t.passengers.map((p) => memberById(p)?.display_name).filter((x): x is string => !!x);
-      const mode = TRIP_MODE[tripMode(t)];
-      items.push({
-        key: `t-${t.id}`,
-        at: t.started_at,
-        icon: mode.icon,
-        tone: c.primary,
-        title: t.status === 'active' ? mode.now : `${mode.past} ${distance(t.distance_m)}`,
-        detail: `${clockTime(t.started_at)} – ${t.ended_at ? clockTime(t.ended_at) : 'now'} · ${duration(t.started_at, t.ended_at)} · top ${speed(t.max_speed)}`,
-        accent: pax.length ? `With ${joinNames(pax)}` : undefined,
-      });
-    }
-    for (const e of events) {
-      const together = e.companions.filter((u) => u !== e.user_id).map((u) => memberById(u)?.display_name).filter((x): x is string => !!x);
-      const arrive = e.event_type === 'arrive';
-      items.push({
-        key: `e-${e.id}`,
-        at: e.occurred_at,
-        icon: arrive ? 'enter' : 'exit',
-        tone: arrive ? c.accent : c.warning,
-        title: `${arrive ? 'Arrived at' : 'Left'} ${placeById(e.place_id)?.name ?? 'a place'}`,
-        detail: clockTime(e.occurred_at),
-        accent: together.length ? `Together with ${joinNames(together)}` : undefined,
-      });
-    }
-    return items.sort((a, b) => b.at.localeCompare(a.at));
-  }, [trips, events, memberById, placeById, c.primary, c.accent, c.warning]);
 
   if (!m) return <Empty icon="person" title="Person not found" body="They may have left the circle." />;
 
@@ -143,7 +87,7 @@ export default function MemberDetail() {
   const atPlace = atPlaceRaw && loc && haversine(loc.lat, loc.lng, atPlaceRaw.lat, atPlaceRaw.lng) <= atPlaceRaw.radius + 200 ? atPlaceRaw : undefined;
   const snap = atPlace ? { lat: atPlace.lat, lng: atPlace.lng } : undefined;
 
-  const totalDriven = trips.reduce((s, t) => s + t.distance_m, 0);
+  const travelled = moves.reduce((s, t) => s + (t.kind === 'move' ? t.distance : 0), 0);
 
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 40 }} style={{ backgroundColor: c.bg }}>
@@ -177,7 +121,7 @@ export default function MemberDetail() {
           ref={map}
           style={StyleSheet.absoluteFill}
           initial={loc ? { lat: loc.lat, lng: loc.lng, zoom: 14 } : undefined}
-          path={path}
+          journeys={journeys}
           pathColor={m.avatar_color}
           route={eta?.route?.map(([lng, lat]) => ({ lat, lng }))}
         >
@@ -194,6 +138,14 @@ export default function MemberDetail() {
             </MapMarker>
           ) : undefined}
         </FamilyMap>
+        <View style={styles.dayButton}>
+          <TourTarget id="day-map">
+            <Pressable onPress={() => openDay()} accessibilityLabel="See the day on the map" style={({ pressed }) => [styles.dayPill, { backgroundColor: c.card, opacity: pressed ? 0.7 : 1 }]}>
+              <Ionicons name="time" size={17} color={c.primary} />
+              <Text style={{ color: c.text, fontWeight: '800', fontSize: 13.5 }}>See the day</Text>
+            </Pressable>
+          </TourTarget>
+        </View>
       </View>
 
       <View style={{ paddingHorizontal: 16 }}>
@@ -292,31 +244,17 @@ export default function MemberDetail() {
           <View style={{ width: 8 }} />
         </ScrollView>
 
-        <SectionTitle>{trips.length ? `Timeline · ${trips.length} ${trips.length === 1 ? 'journey' : 'journeys'} · ${distance(totalDriven)}` : 'Timeline'}</SectionTitle>
+        <SectionTitle>{moves.length ? `Timeline · ${moves.length} ${moves.length === 1 ? 'journey' : 'journeys'} · ${distance(travelled)}` : 'Timeline'}</SectionTitle>
         {loadingDay ? (
           <ActivityIndicator color={c.primary} style={{ marginTop: 16 }} />
-        ) : timeline.length === 0 ? (
+        ) : segments.length === 0 ? (
           <View style={[styles.emptyDay, { backgroundColor: c.card }]}>
             <Ionicons name="moon" size={20} color={c.textMuted} />
-            <Text style={{ color: c.textMuted, fontSize: 14 }}>No journeys or place visits this day.</Text>
+            <Text style={{ color: c.textMuted, fontSize: 14 }}>No location updates this day.</Text>
           </View>
         ) : (
           <View style={[styles.timeline, { backgroundColor: c.card }]}>
-            {timeline.map((t, i) => (
-              <View key={t.key} style={styles.tlRow}>
-                <View style={{ alignItems: 'center', width: 36 }}>
-                  <View style={[styles.tlIcon, { backgroundColor: t.tone + '1F' }]}>
-                    <Ionicons name={t.icon} size={18} color={t.tone} />
-                  </View>
-                  {i < timeline.length - 1 && <View style={[styles.tlLine, { backgroundColor: c.border }]} />}
-                </View>
-                <View style={{ flex: 1, paddingBottom: i < timeline.length - 1 ? 18 : 0 }}>
-                  <Text style={{ color: c.text, fontWeight: '700', fontSize: 15 }}>{t.title}</Text>
-                  {!!t.detail && <Text style={{ color: c.textMuted, fontSize: 13, marginTop: 2 }}>{t.detail}</Text>}
-                  {!!t.accent && <Text style={{ color: c.primary, fontSize: 13, marginTop: 2, fontWeight: '600' }}>{t.accent}</Text>}
-                </View>
-              </View>
-            ))}
+            <DayTimeline segments={newestFirst} onPress={(s) => openDay(s.from)} nameOf={(u) => memberById(u)?.display_name} />
           </View>
         )}
       </View>
@@ -364,8 +302,7 @@ const styles = StyleSheet.create({
   stats: { flexDirection: 'row', gap: 10, marginTop: 12 },
   stat: { flex: 1, borderRadius: 18, padding: 12 },
   emptyDay: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 16, borderRadius: 18 },
-  timeline: { borderRadius: 20, padding: 16 },
-  tlRow: { flexDirection: 'row', gap: 12 },
-  tlIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  tlLine: { width: 2, flex: 1, marginTop: 4, borderRadius: 1 },
+  timeline: { borderRadius: 20, padding: 8 },
+  dayButton: { position: 'absolute', top: 12, right: 12 },
+  dayPill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 38, borderRadius: 19, paddingHorizontal: 14, elevation: 4, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
 });

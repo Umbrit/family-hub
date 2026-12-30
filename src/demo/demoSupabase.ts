@@ -8,6 +8,15 @@ const now = Date.now();
 const ago = (min: number) => new Date(now - min * 60_000).toISOString();
 const ME = 'u-me';
 
+
+const still = (lat: number, lng: number, from: number, to: number) =>
+  Array.from({ length: Math.floor((from - to) / 4) + 1 }, (_, i) => ({ user_id: 'u-dad', lat: lat + ((i % 3) - 1) * 0.00005, lng, recorded_at: ago(from - i * 4) }));
+const walk = (la: number, ln: number, lb: number, lm: number, from: number, to: number) =>
+  Array.from({ length: 60 }, (_, i) => {
+    const f = i / 59;
+    return { user_id: 'u-dad', lat: la + (lb - la) * f + Math.sin(f * Math.PI) * 0.0012, lng: ln + (lm - ln) * f, recorded_at: ago(from - f * (from - to)) };
+  });
+
 const db: Record<string, Row[]> = {
   profiles: [
     { id: ME, display_name: 'Amrit', avatar_color: '#6C5CE7', sharing_paused: false, notify_low_battery: true, notify_chat: true, notify_drives: false },
@@ -77,10 +86,18 @@ const db: Record<string, Row[]> = {
     { id: 'e2', place_id: 'p-work', user_id: 'u-dad', event_type: 'arrive', occurred_at: ago(531), status: 'sent', companions: ['u-dad', 'u-mum'] },
     { id: 'e3', place_id: 'p-home', user_id: 'u-dad', event_type: 'leave', occurred_at: ago(560), status: 'sent', companions: ['u-dad', 'u-mum'] },
   ],
-  location_history: Array.from({ length: 40 }, (_, i) => {
+  location_history: [
+    // at home, a walk to the shops and back, then the drives below with a day at work in between
+    ...still(51.4615, -0.304, 760, 640),
+    ...walk(51.4615, -0.304, 51.4689, -0.2967, 640, 615),
+    ...still(51.4689, -0.2967, 615, 597),
+    ...walk(51.4689, -0.2967, 51.4615, -0.304, 597, 575),
+    ...still(51.4615, -0.304, 575, 560),
+    ...still(51.5033, -0.2194, 531, 9),
+  ].concat(Array.from({ length: 40 }, (_, i) => {
     const f = i / 39;
     return { user_id: 'u-dad', lat: 51.4615 + (51.5033 - 51.4615) * f + Math.sin(f * 9) * 0.002, lng: -0.304 + (-0.2194 + 0.304) * f, recorded_at: ago(560 - f * 29) };
-  }).concat(
+  })).concat(
     Array.from({ length: 20 }, (_, i) => {
       const f = i / 19;
       return { user_id: 'u-dad', lat: 51.5033 + (51.4795 - 51.5033) * f, lng: -0.2194 + (-0.2632 + 0.2194) * f + Math.sin(f * 6) * 0.002, recorded_at: ago(9 - f * 8.5) };
@@ -112,6 +129,7 @@ class Query implements PromiseLike<{ data: any; error: null; count?: number }> {
   private orderKey: string | null = null;
   private asc = true;
   private max = Infinity;
+  private from = 0;
   private one: 'single' | 'maybe' | null = null;
   private mode: 'select' | 'insert' | 'update' | 'delete' | 'upsert' = 'select';
   private payload: any = null;
@@ -146,6 +164,7 @@ class Query implements PromiseLike<{ data: any; error: null; count?: number }> {
   lt(k: string, v: any) { this.filters.push((r) => r[k] < v); return this; }
   lte(k: string, v: any) { this.filters.push((r) => r[k] <= v); return this; }
   order(k: string, o?: { ascending?: boolean }) { this.orderKey = k; this.asc = o?.ascending !== false; return this; }
+  range(a: number, b: number) { this.from = a; this.max = b - a + 1; return this; }
   limit(n: number) { this.max = n; return this; }
   single() { this.one = 'single'; return this; }
   maybeSingle() { this.one = 'maybe'; return this; }
@@ -176,7 +195,7 @@ class Query implements PromiseLike<{ data: any; error: null; count?: number }> {
       const k = this.orderKey;
       rows.sort((a, b) => (a[k] < b[k] ? -1 : a[k] > b[k] ? 1 : 0) * (this.asc ? 1 : -1));
     }
-    rows = rows.slice(0, this.max).map((r) => this.join(r));
+    rows = rows.slice(this.from, this.from + this.max).map((r) => this.join(r));
     return this.shape(rows);
   }
 

@@ -35,6 +35,7 @@ type Props = {
   path?: LatLng[];
   pathColor?: string;
   route?: LatLng[];
+  journeys?: { lines: LatLng[][]; active: LatLng[] | null };
   onRegionChanging?: (r: RegionInfo) => void;
   onRegionChanged?: (r: RegionInfo) => void;
   mapType?: MapStyleId;
@@ -53,10 +54,19 @@ export function circlePolygon(lat: number, lng: number, radius: number, steps = 
   return coords;
 }
 
+function linesOf(lines: LatLng[][]): GeoJSON.FeatureCollection {
+  return {
+    type: 'FeatureCollection',
+    features: lines
+      .filter((l) => l.length > 1)
+      .map((l) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: l.map((p) => [p.lng, p.lat]) } })),
+  };
+}
+
 const MapCtx = createContext<maplibregl.Map | null>(null);
 
 export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
-  { style, initial, places, path, pathColor = '#4F46E5', route, onRegionChanging, onRegionChanged, mapType, onPress, children },
+  { style, initial, places, path, pathColor = '#4F46E5', route, journeys, onRegionChanging, onRegionChanged, mapType, onPress, children },
   ref,
 ) {
   const box = useRef<HTMLDivElement | null>(null);
@@ -130,6 +140,10 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
     [route],
   );
 
+  const linesData = useMemo(() => linesOf(journeys?.lines ?? []), [journeys?.lines]);
+  const activeLine = journeys?.active;
+  const activeData = useMemo(() => linesOf(activeLine ? [activeLine] : []), [activeLine]);
+
   // (re)draw overlays whenever data or the style changes
   useEffect(() => {
     if (!map) return;
@@ -143,6 +157,12 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
       put('fh-places', placeData);
       put('fh-path', pathData);
       put('fh-route', routeData);
+      put('fh-day', linesData);
+      put('fh-day-active', activeData);
+      const round = { 'line-cap': 'round', 'line-join': 'round' } as const;
+      if (!map.getLayer('fh-day-line')) map.addLayer({ id: 'fh-day-line', type: 'line', source: 'fh-day', layout: round, paint: { 'line-color': pathColor, 'line-width': 4, 'line-opacity': 0.35 } });
+      if (!map.getLayer('fh-day-active-case')) map.addLayer({ id: 'fh-day-active-case', type: 'line', source: 'fh-day-active', layout: round, paint: { 'line-color': '#ffffff', 'line-width': 10 } });
+      if (!map.getLayer('fh-day-active-line')) map.addLayer({ id: 'fh-day-active-line', type: 'line', source: 'fh-day-active', layout: round, paint: { 'line-color': pathColor, 'line-width': 6 } });
       if (!map.getLayer('fh-route-case'))
         map.addLayer({ id: 'fh-route-case', type: 'line', source: 'fh-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 8 } });
       if (!map.getLayer('fh-route-line'))
@@ -163,7 +183,7 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
       map.off('styledata', draw);
       map.off('idle', draw);
     };
-  }, [map, placeData, pathData, routeData, pathColor, ov.fill, ov.line]);
+  }, [map, placeData, pathData, routeData, linesData, activeData, pathColor, ov.fill, ov.line]);
 
   useImperativeHandle(
     ref,
