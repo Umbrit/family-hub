@@ -129,6 +129,14 @@ const pinName = ([cat, glyph]: [Cat, string]) => `fh-${cat}-${glyph}`;
 /** the POI's kind: a few shop types live in `subclass`, everything else in `class` */
 const poiKind: ExpressionSpecification = ['match', ['get', 'subclass'], POIS.subclassKeys, ['get', 'subclass'], ['get', 'class']];
 
+// Only places someone would look for get a pin: no unknown dots, post boxes, car parks, bus stops...
+const HIDDEN = new Set([
+  ...['post', 'atm', 'car', 'laundry', 'toilets', 'information', 'parking', 'office'],
+  ...['picnic_site', 'playground', 'pitch', 'garden', 'dog_park', 'monument', 'entrance', 'bus'],
+]);
+const SHOWN = Object.keys(CLASSES).filter((k) => !HIDDEN.has(k));
+const worthAPin = ['all', ['has', 'name'], ['match', poiKind, SHOWN, true, false]];
+
 function poiIcon(): ExpressionSpecification {
   const pairs = Object.entries(CLASSES).flatMap(([k, v]) => [k, pinName(v)]);
   return ['match', poiKind, ...pairs, pinName(FALLBACK)] as unknown as ExpressionSpecification;
@@ -224,7 +232,7 @@ function restyle(l: LayerSpecification, p: Palette, labelsOnImagery: Labels): La
   const bold = ['Noto Sans Bold'];
 
   // coloured place pins with the name beside them
-  if (/^poi_/.test(id) || id === 'fh-poi-bus' || id === 'airport') {
+  if (/^poi_/.test(id) || id === 'airport') {
     const minzoom = id === 'poi_r1' ? 14.2 : id === 'poi_r7' ? 15.4 : id === 'poi_r20' ? 16.6 : l.minzoom;
     const rest = { ...layout };
     delete rest['text-anchor'];
@@ -238,7 +246,7 @@ function restyle(l: LayerSpecification, p: Palette, labelsOnImagery: Labels): La
     };
     // stations and bus stops have their own layers (otherwise they'd show twice / too early)
     const own = ['!', ['match', ['get', 'class'], ['bus', 'rail', 'railway', 'airport'], true, false]];
-    const filter = /^poi_r/.test(id) && 'filter' in l && l.filter ? { filter: ['all', l.filter, own] } : {};
+    const filter = /^poi_r/.test(id) && 'filter' in l && l.filter ? { filter: ['all', l.filter, own, worthAPin] } : {};
     return {
       ...l,
       ...filter,
@@ -309,13 +317,10 @@ export function buildFamilyStyle(
 
   for (const l of base.layers) {
     if (l.id === 'poi_transit') {
-      // stations always; bus stops only once you're right in at street level
+      // stations only: a pin at every bus stop is clutter
       const stations = { ...l, filter: ['match', ['get', 'class'], ['airport', 'rail', 'railway'], true, false] } as LayerSpecification;
-      const stops = { ...l, id: 'fh-poi-bus', minzoom: 16.8, filter: ['==', ['get', 'class'], 'bus'] } as LayerSpecification;
-      for (const x of [stations, stops]) {
-        const r = restyle(x, p, labels);
-        if (r) layers.push(r);
-      }
+      const r = restyle(stations, p, labels);
+      if (r) layers.push(r);
       continue;
     }
     const r = restyle(l, p, labels);
