@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Reply · Family Hub support</title>
+<link rel="icon" href="../favicon.png"><link rel="stylesheet" href="../style.css">
+<style>
+  .hero{padding:28px 16px 44px}.hero img{width:64px;height:64px;border-radius:16px}.hero h1{font-size:24px;margin:10px 0 2px}
+  .kind{display:inline-flex;align-items:center;gap:6px;font-weight:800;font-size:13px;padding:4px 10px;border-radius:999px;background:#FEE2E2;color:#B91C1C}
+  .kind.idea{background:#EEF2FF;color:var(--p)}
+  .msg{white-space:pre-wrap;word-wrap:break-word;font-size:17px;margin:12px 0 6px}
+  .meta{font-size:13px;color:var(--m)}
+  .thread{margin-top:14px;display:flex;flex-direction:column;gap:8px}
+  .b{max-width:85%;padding:9px 13px;border-radius:16px;white-space:pre-wrap;word-wrap:break-word;font-size:15px}
+  .b small{display:block;font-size:11px;opacity:.7;margin-top:2px}
+  .b.them{align-self:flex-start;background:var(--bg);border:1px solid var(--b)}
+  .b.team{align-self:flex-end;background:var(--p);color:#fff}
+  .status{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 12px}
+  .status button{font:inherit;font-weight:700;font-size:15px;padding:12px 8px;border-radius:12px;border:2px solid var(--b);background:var(--card);color:var(--t);cursor:pointer}
+  .status button.on{border-color:var(--p);background:var(--p);color:#fff}
+  textarea{width:100%;min-height:110px;font:inherit;font-size:16px;padding:12px;border-radius:12px;border:1px solid var(--b);background:var(--bg);color:var(--t);resize:vertical}
+  .now{font-weight:800}.ok{color:#059669;font-weight:800;text-align:center;margin:6px 0 0}.err{color:#DC2626;font-weight:700;text-align:center}
+  .btn[disabled]{opacity:.55}
+</style>
+</head>
+<body>
+<header class="hero">
+  <img src="../icon.png" alt="">
+  <h1>Family Hub support</h1>
+  <p>Reply, or let them know it’s fixed</p>
+</header>
+<main class="wrap">
+  <div class="card" id="report"><p class="muted" style="margin:0">Loading…</p></div>
+  <div class="card" id="replyCard" hidden>
+    <h2>Your reply</h2>
+    <p class="meta" style="margin:0">Status now: <span class="now" id="now"></span></p>
+    <div class="status" id="status">
+      <button data-s="looking">🔍 Looking into it</button>
+      <button data-s="fixed">✅ Fixed</button>
+      <button data-s="need_info">❓ Need more info</button>
+      <button data-s="closed">📁 Close</button>
+    </div>
+    <textarea id="text" maxlength="4000" placeholder="Write a message (optional if you picked a status)"></textarea>
+    <p class="meta" id="who"></p>
+    <button class="btn" id="send">Send</button>
+    <p id="result"></p>
+  </div>
+</main>
+<script>
+  const SUPABASE_URL = 'https://kqwqbbtulmxiznullifs.supabase.co';
+  const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imtxd3FiYnR1bG14aXpudWxsaWZzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4MDE1MTMsImV4cCI6MjExMTM3NzUxM30.HYdu2CEUXMPFcwfgmvK3eH_D2agW5mROumN3nMWTxfI';
+  const q = new URLSearchParams(location.search);
+  const id = Number(q.get('id')), token = q.get('t') || '';
+  const LABEL = { open: 'Waiting for a reply', looking: 'Looking into it', fixed: 'Fixed', need_info: 'Needs more info', closed: 'Closed' };
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+  const when = (iso) => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  let picked = null, data = null;
+
+  async function rpc(name, args) {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
+      method: 'POST',
+      headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(args),
+    });
+    const body = await r.json().catch(() => null);
+    if (!r.ok) throw new Error((body && body.message) || `Error ${r.status}`);
+    return body;
+  }
+
+  function render() {
+    const f = data;
+    const bug = f.kind === 'bug';
+    $('#report').innerHTML = `
+      <span class="kind ${bug ? '' : 'idea'}">${bug ? '🐞 Bug report' : '💡 Idea'}</span>
+      <p class="msg">${esc(f.message)}</p>
+      <p class="meta">From <b>${esc(f.from)}</b> · ${when(f.created_at)}${f.app_version ? `<br>${esc(f.app_version)}` : ''}${f.device ? ` · ${esc(f.device)}` : ''}</p>
+      ${f.messages.length ? `<div class="thread">${f.messages.map((m) => `<div class="b ${m.from_team ? 'team' : 'them'}">${esc(m.body)}<small>${m.from_team ? 'You' : esc(f.from)} · ${when(m.created_at)}</small></div>`).join('')}</div>` : ''}`;
+    $('#now').textContent = LABEL[f.status] || f.status;
+    $('#who').textContent = `${f.from} gets a notification in the app.`;
+    $('#replyCard').hidden = false;
+  }
+
+  async function load() {
+    if (!id || !token) {
+      $('#report').innerHTML = '<p class="err">This link is incomplete. Open it from the email again.</p>';
+      return;
+    }
+    try {
+      data = await rpc('support_thread', { p_id: id, p_token: token });
+      render();
+    } catch (e) {
+      $('#report').innerHTML = `<p class="err">${esc(e.message)}</p>`;
+    }
+  }
+
+  $('#status').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    picked = picked === b.dataset.s ? null : b.dataset.s;
+    document.querySelectorAll('#status button').forEach((x) => x.classList.toggle('on', x.dataset.s === picked));
+  });
+
+  $('#send').addEventListener('click', async () => {
+    const text = $('#text').value.trim();
+    if (!text && !picked) {
+      $('#result').className = 'err';
+      $('#result').textContent = 'Write a message or pick a status.';
+      return;
+    }
+    $('#send').disabled = true;
+    $('#result').textContent = '';
+    try {
+      await rpc('support_reply', { p_id: id, p_token: token, p_body: text || null, p_status: picked });
+      $('#text').value = '';
+      picked = null;
+      document.querySelectorAll('#status button').forEach((x) => x.classList.remove('on'));
+      await load();
+      $('#result').className = 'ok';
+      $('#result').textContent = `Sent ✓ ${data.from} has been notified.`;
+    } catch (e) {
+      $('#result').className = 'err';
+      $('#result').textContent = e.message;
+    } finally {
+      $('#send').disabled = false;
+    }
+  });
+
+  load();
+</script>
+</body>
+</html>
