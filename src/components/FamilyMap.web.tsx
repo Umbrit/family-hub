@@ -18,13 +18,14 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
+import { FIT_MAX_ZOOM, fitBox } from '@/lib/mapFit';
 import { overlayColors, useResolvedMapStyle, type MapStyleId } from '@/lib/mapStyles';
 import type { Place } from '@/lib/types';
 
 export type LatLng = { lat: number; lng: number };
 export type FamilyMapRef = {
   focus: (p: LatLng, zoom?: number) => void;
-  fit: (points: LatLng[], padding?: { top?: number; right?: number; bottom?: number; left?: number }) => void;
+  fit: (points: LatLng[], padding?: { top?: number; right?: number; bottom?: number; left?: number }, maxZoom?: number) => void;
 };
 export type RegionInfo = LatLng & { zoom: number; userInteraction: boolean };
 
@@ -189,21 +190,14 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
     ref,
     () => ({
       focus: (p, zoom = 15) => map?.easeTo({ center: [p.lng, p.lat], zoom, duration: 450 }),
-      fit: (points, padding) => {
+      fit: (points, padding, maxZoom = FIT_MAX_ZOOM) => {
         if (!map || points.length === 0) return;
         if (points.length === 1) {
-          map.easeTo({ center: [points[0].lng, points[0].lat], zoom: 14, duration: 450 });
+          map.easeTo({ center: [points[0].lng, points[0].lat], zoom: Math.min(14, maxZoom), duration: 450 });
           return;
         }
-        const lngs = points.map((p) => p.lng);
-        const lats = points.map((p) => p.lat);
-        map.fitBounds(
-          [
-            [Math.min(...lngs), Math.min(...lats)],
-            [Math.max(...lngs), Math.max(...lats)],
-          ],
-          { padding: { top: 80, right: 60, bottom: 80, left: 60, ...padding }, duration: 0 },
-        );
+        const pad = { top: 80, right: 60, bottom: 80, left: 60, ...padding };
+        map.fitBounds(fitBox(points, map.getContainer().clientWidth - pad.left - pad.right, maxZoom), { padding: pad, duration: 0 });
       },
     }),
     [map],

@@ -295,7 +295,6 @@ export function buildFamilyStyle(
   const p = opts.dark ? NIGHT : DAY;
   const labels: Labels = opts.imagery === 'always' ? 'always' : opts.imagery === 'auto' ? 'zoom' : 'never';
   const layers: LayerSpecification[] = [];
-  let imageryAdded = false;
   const imageryLayer: LayerSpecification = {
     id: 'fh-imagery',
     type: 'raster',
@@ -309,11 +308,6 @@ export function buildFamilyStyle(
   const vector = Object.keys(base.sources).find((k) => base.sources[k].type === 'vector') ?? 'openmaptiles';
 
   for (const l of base.layers) {
-    // satellite goes over all map shapes but under every label
-    if (opts.imagery !== 'none' && !imageryAdded && l.type === 'symbol') {
-      layers.push(imageryLayer);
-      imageryAdded = true;
-    }
     if (l.id === 'poi_transit') {
       // stations always; bus stops only once you're right in at street level
       const stations = { ...l, filter: ['match', ['get', 'class'], ['airport', 'rail', 'railway'], true, false] } as LayerSpecification;
@@ -337,7 +331,13 @@ export function buildFamilyStyle(
         paint: { 'fill-color': p.commercial, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 11, 0, 12.5, 1] },
       } as LayerSpecification);
   }
-  if (opts.imagery !== 'none' && !imageryAdded) layers.push(imageryLayer);
+  // satellite goes over every map shape but under every label. (The base style has bridges, buildings
+  // and borders after its first labels; left there they'd cover the photo, e.g. white boxes on roofs.)
+  if (opts.imagery !== 'none') {
+    const symbols = layers.filter((l) => l.type === 'symbol');
+    const shapes = layers.filter((l) => l.type !== 'symbol');
+    layers.splice(0, layers.length, ...shapes, imageryLayer, ...symbols);
+  }
 
   // no credit text anywhere on the map
   const sources = Object.fromEntries(

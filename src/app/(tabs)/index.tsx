@@ -88,6 +88,7 @@ export default function MapScreen() {
     map.current?.fit(
       located.map((m) => ({ lat: m.location!.lat, lng: m.location!.lng })),
       { top: insets.top + 90, right: 80, bottom: PEEK + 40, left: 50 },
+      14.5, // the neighbourhood, even when everyone's at home
     );
   }, [located, insets.top]);
 

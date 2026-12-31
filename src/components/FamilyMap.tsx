@@ -13,7 +13,8 @@ import {
   type ViewStateChangeEvent,
 } from '@maplibre/maplibre-react-native';
 import { forwardRef, useImperativeHandle, useMemo, useRef, type ReactElement, type ReactNode } from 'react';
-import { StyleSheet, View, type NativeSyntheticEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { Dimensions, StyleSheet, View, type NativeSyntheticEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { FIT_MAX_ZOOM, fitBox } from '@/lib/mapFit';
 import { overlayColors, useResolvedMapStyle, type MapStyleId } from '@/lib/mapStyles';
 import type { Place } from '@/lib/types';
 
@@ -21,7 +22,7 @@ export type LatLng = { lat: number; lng: number };
 
 export type FamilyMapRef = {
   focus: (p: LatLng, zoom?: number) => void;
-  fit: (points: LatLng[], padding?: { top?: number; right?: number; bottom?: number; left?: number }) => void;
+  fit: (points: LatLng[], padding?: { top?: number; right?: number; bottom?: number; left?: number }, maxZoom?: number) => void;
 };
 
 export type RegionInfo = LatLng & { zoom: number; userInteraction: boolean };
@@ -121,26 +122,21 @@ export const FamilyMap = forwardRef<FamilyMapRef, Props>(function FamilyMap(
 
   useImperativeHandle(ref, () => ({
     focus: (p, zoom = 15) => move(() => camera.current?.easeTo({ center: [p.lng, p.lat], zoom, duration: 450 })),
-    fit: (points, padding) => {
+    fit: (points, padding, maxZoom = FIT_MAX_ZOOM) => {
       if (points.length === 0) return;
       if (points.length === 1) {
         move(() =>
           camera.current?.easeTo({
             center: [points[0].lng, points[0].lat],
-            zoom: 14,
+            zoom: Math.min(14, maxZoom),
             duration: 450,
           }),
         );
         return;
       }
-      const lngs = points.map((p) => p.lng);
-      const lats = points.map((p) => p.lat);
-      move(() =>
-        camera.current?.fitBounds([Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)], {
-          padding: { top: 80, right: 60, bottom: 80, left: 60, ...padding },
-          duration: 500,
-        }),
-      );
+      const pad = { top: 80, right: 60, bottom: 80, left: 60, ...padding };
+      const box = fitBox(points, Dimensions.get('window').width - pad.left - pad.right, maxZoom);
+      move(() => camera.current?.fitBounds(box, { padding: pad, duration: 500 }));
     },
   }));
 

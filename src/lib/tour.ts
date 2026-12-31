@@ -120,6 +120,16 @@ export const RELEASES: Release[] = [
     ],
     steps: [{ target: 'day-map', route: ({ otherMemberId }) => (otherMemberId ? `/member/${otherMemberId}` : '/(tabs)'), text: 'Tap See the day, then drag the slider. Tap anything in the list to jump to it.' }],
   },
+  {
+    id: '2026-12-31-real-map',
+    title: 'What’s new',
+    points: [
+      { icon: 'map', text: 'Zoom in for real aerial photos, with no more white boxes over houses' },
+      { icon: 'people', text: 'The map opens on your neighbourhood instead of right up close' },
+      { icon: 'time', text: 'Day map: see where someone went today, with times and a slider' },
+    ],
+    steps: [{ target: 'day-map', route: ({ otherMemberId }) => (otherMemberId ? `/member/${otherMemberId}` : '/(tabs)'), text: 'Tap See the day, then drag the slider. Tap anything in the list to jump to it.' }],
+  },
 ];
 
 const SEEN_KEY = 'fh.releaseSeen.v1';
