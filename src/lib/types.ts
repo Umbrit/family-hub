@@ -26,6 +26,10 @@ export type MemberLocation = {
   is_driving: boolean;
   /** live transport mode (server-detected); older rows may not have it */
   activity?: 'still' | 'walking' | 'running' | 'cycling' | 'driving' | 'flying';
+  /** in a car or train right now; null = not in one */
+  vehicle?: 'car' | 'train' | null;
+  /** who was in it with them at this fix */
+  riding_with?: string[];
   place_id: string | null;
   updated_at: string;
 };
@@ -64,6 +68,8 @@ export type Trip = {
   max_speed: number;
   passengers: string[];
   mode?: 'walk' | 'run' | 'cycle' | 'drive' | 'fly';
+  /** a 'drive' that followed a railway line */
+  rail?: boolean;
 };
 
 export type PlaceEvent = {

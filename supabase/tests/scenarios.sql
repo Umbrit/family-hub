@@ -48,6 +48,11 @@ begin
   update place_events set created_at = created_at - interval '5 minutes' where status = 'pending';
   return flush_place_events();
 end $$;
+create function t_flush_drives() returns int language plpgsql as $$
+begin
+  update drive_notices set at = at - interval '5 minutes' where pending;
+  return flush_drive_starts();
+end $$;
 create function t_notes(p_user text, p_kind text default 'place') returns text[] language sql as $$
   select coalesce(array_agg(body order by created_at, body), '{}') from notifications
   where user_id = t_id(p_user) and kind = p_kind
@@ -59,7 +64,7 @@ begin
   end if;
   raise notice 'ok  %', p_label;
 end $$;
-create function t_clear() returns void language sql as $$ delete from notifications; delete from net.sent; $$;
+create function t_clear() returns void language sql as $$ delete from notifications; delete from net.sent; delete from drive_notices; $$;
 
 set client_min_messages = notice;
 
@@ -270,6 +275,7 @@ select t_report('Dad', array[[40.0360, -75.0000, 0, 900]]);
 select t_eq('Dad''s ride saved as cycling', (select mode from trips where user_id = t_id('Dad') order by started_at desc limit 1), 'cycle');
 select t_drive('Dad', 40.0360, -75.0000, 40.1000, -75.0000, 860, 15, 20);
 select t_eq('Dad shown as driving', (select activity || ':' || is_driving::text from member_locations where user_id = t_id('Dad')), 'driving:true');
+select t_flush_drives();
 select t_eq('real drive alerts Mom once', t_notes('Mom', 'drive'), array['Dad started driving']);
 select t_report('Dad', array[[40.1000, -75.0000, 0, 300]]);
 select t_eq('Dad''s drive saved as driving', (select mode from trips where user_id = t_id('Dad') order by started_at desc limit 1), 'drive');
@@ -889,3 +895,93 @@ select t_eq('reports stored with sender', (select count(*)::int from feedback wh
 select t_eq('maintenance report kept without sender', (select count(*)::int from feedback where user_id is null), 1);
 
 \echo ALL SCENARIOS PASSED
+
+-- ---------------------------------------------------------------- 13. sharing a car, getting out, trains
+select t_clear();
+select t_user('Kim'); select t_user('Lee'); select t_user('Max'); select t_user('Noa');
+insert into circles (id, name, invite_code, created_by) values ('00000000-0000-0000-0000-0000000000c1', 'Riders', '919191', t_id('Kim'));
+insert into circle_members (circle_id, user_id) select '00000000-0000-0000-0000-0000000000c1', t_id(n) from unnest(array['Kim','Lee','Max','Noa']) n
+on conflict do nothing;
+update profiles set notify_drives = true where display_name in ('Kim', 'Lee', 'Max', 'Noa');
+
+-- one phone's position at a moment: heading north from 50.0 at 14 m/s (metres / 111195), on its own offset
+create function t_at(p_user text, p_m double precision, p_ago double precision, p_spd double precision default 14, p_lng double precision default 0.5)
+returns void language sql as $$ select t_report(p_user, array[[50.0 + p_m / 111195.0, p_lng, p_spd, p_ago]]) $$;
+create function t_veh(p_user text) returns text language sql as $$
+  select coalesce(vehicle, '-') from member_locations where user_id = t_id(p_user) $$;
+create function t_with(a text, b text) returns boolean language sql as $$ select riding_together(t_id(a), t_id(b)) $$;
+
+select t_at('Kim', 0, 1300, 0); select t_at('Lee', 5, 1298, 0); select t_at('Max', 0, 1300, 0); select t_at('Noa', -4000, 1299, 0);
+-- Kim drives with Lee inside; the phones report at different moments. Max drives the same road the other way.
+do $$ declare i int; begin
+  for i in 1..30 loop
+    perform t_at('Kim', i * 140, 1200 - i * 10);
+    perform t_at('Lee', i * 140 + 84, 1194 - i * 10);
+    perform t_at('Max', 8000 - i * 140, 1192 - i * 10);
+  end loop;
+end $$;
+select t_eq('both are in a car', t_veh('Kim') || t_veh('Lee'), 'carcar');
+select t_eq('and it is the same car', t_with('Kim', 'Lee') and t_with('Lee', 'Kim'), true);
+select t_eq('passing the other way is not the same car', t_with('Kim', 'Max') or t_with('Lee', 'Max'), false);
+select t_flush_drives();
+select t_eq('one alert for the car', t_notes('Noa', 'drive'), array['Kim & Lee started driving together', 'Max started driving']);
+select t_eq('no alert to the people in it', t_notes('Lee', 'drive') || t_notes('Kim', 'drive'), array['Max started driving', 'Max started driving']);
+
+-- a red light: still together
+do $$ declare i int; begin
+  for i in 1..6 loop perform t_at('Kim', 4200, 890 - i * 10, 0); perform t_at('Lee', 4204, 886 - i * 10, 0); end loop;
+end $$;
+select t_eq('a red light changes nothing', t_with('Kim', 'Lee') and t_veh('Lee') = 'car', true);
+-- Lee gets out, Kim drives on
+do $$ declare i int; begin
+  for i in 1..4 loop perform t_at('Kim', 4200 + i * 140, 830 - i * 10); perform t_at('Lee', 4206 + i, 826 - i * 10, 0.4); end loop;
+end $$;
+select t_eq('no longer together', t_with('Kim', 'Lee'), false);
+select t_eq('Kim is still in the car, Lee is not', t_veh('Kim') || ',' || t_veh('Lee'), 'car,-');
+-- Kim picks Lee up again
+do $$ declare i int; begin
+  for i in 1..12 loop perform t_at('Kim', 5000 + i * 140, 700 - i * 10); perform t_at('Lee', 5080 + i * 140, 694 - i * 10); end loop;
+end $$;
+select t_eq('picked up again', t_with('Kim', 'Lee'), true);
+-- Lee stays in the car while Kim, parked, walks into a shop
+do $$ declare i int; begin
+  for i in 1..9 loop perform t_at('Kim', 6680 + i * 14, 580 - i * 10, 1.4); perform t_at('Lee', 6690, 576 - i * 10, 0); end loop;
+end $$;
+select t_eq('the one who walks off leaves the car', t_veh('Kim') || ',' || t_veh('Lee') || ',' || t_with('Kim', 'Lee'), '-,car,false');
+-- parked for good
+do $$ declare i int; begin for i in 1..12 loop perform t_at('Lee', 6690, 480 - i * 20, 0); end loop; end $$;
+select t_eq('parked: not in a car', t_veh('Lee'), '-');
+
+select t_user('Pia'); select t_user('Quin'); select t_user('Ria');
+insert into circle_members (circle_id, user_id) select '00000000-0000-0000-0000-0000000000c1', t_id(n) from unnest(array['Pia','Quin','Ria']) n on conflict do nothing;
+-- two cars that part at a junction
+select t_at('Pia', 0, 900, 0, 0.7); select t_at('Quin', 5, 899, 0, 0.7);
+do $$ declare i int; begin
+  for i in 1..15 loop perform t_at('Pia', i * 140, 800 - i * 10, 14, 0.7); perform t_at('Quin', i * 140 + 40, 797 - i * 10, 14, 0.7); end loop;
+end $$;
+select t_eq('side by side', t_with('Pia', 'Quin'), true);
+do $$ declare i int; begin
+  for i in 1..4 loop perform t_at('Pia', 2100 + i * 140, 650 - i * 10, 14, 0.7); perform t_at('Quin', 2140, 647 - i * 10, 14, 0.7 + i * 0.00196); end loop;
+end $$;
+select t_eq('went separate ways: two cars', t_with('Pia', 'Quin')::text || t_veh('Pia') || t_veh('Quin'), 'falsecarcar');
+
+-- a train: the check goes out with nothing but an id, and the answer flips the vehicle
+delete from net.sent; delete from rail_checks;
+select t_at('Ria', -9000, 330, 0, 0.9);
+do $$ declare i int; begin for i in 1..20 loop perform t_at('Ria', -9000 + i * 350, 260 - i * 10, 35, 0.9); end loop; end $$;
+select rail_sweep();
+select t_eq('railway check asked', (select count(*)::int from net.sent s join rail_checks c on s.body = jsonb_build_object('id', c.id)
+  join trips t on t.id = c.trip_id where t.user_id = t_id('Ria')), 1);
+select rail_verdict(c.id, 'train') from rail_checks c join trips t on t.id = c.trip_id where t.user_id = t_id('Ria');
+select t_eq('on a train', t_veh('Ria'), 'train');
+select t_at('Ria', -1900, 50, 35, 0.9);
+select t_eq('still a train on the next fix', t_veh('Ria'), 'train');
+select t_eq('the journey is a train journey', (select rail and mode = 'drive' from trips where user_id = t_id('Ria') order by started_at desc limit 1), true);
+select t_clear();
+select notify_drive_start(t_id('Ria'));
+select t_flush_drives();
+select t_eq('says train', t_notes('Kim', 'drive'), array['Ria is on a train']);
+select t_as(t_id('Kim'));
+set role authenticated;
+do $$ begin perform rail_take(gen_random_uuid()); raise exception 'FAIL app users can call rail_take'; exception when insufficient_privilege then raise notice 'ok  rail functions are server-only'; end $$;
+reset role;

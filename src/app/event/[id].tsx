@@ -5,13 +5,15 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { FamilyMap, MapMarker } from '@/components/FamilyMap';
-import { MemberMarker } from '@/components/MemberMarker';
+import { PeopleMarkers } from '@/components/PeopleMarkers';
+import { RideSheet } from '@/components/RideSheet';
 import { Avatar, Button, Card, Empty, SectionTitle, type IconName } from '@/components/ui';
 import { distanceTo, isLive, isPast, reminders, REPEATS, whenText, type Reply } from '@/lib/events';
 import { startEta } from '@/lib/eta';
 import { distance } from '@/lib/format';
 import { errorMessage, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
+import type { Member } from '@/lib/types';
 import { ui } from '@/lib/ui';
 import { useUnits } from '@/lib/units';
 import { useAuth } from '@/state/auth';
@@ -32,6 +34,7 @@ export default function EventScreen() {
   const { members, isAdmin, memberById } = useFamily();
   const { events, loaded, reload, reply } = useEvents();
   const [now, setNow] = useState(() => Date.now());
+  const [ride, setRide] = useState<Member[] | null>(null);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(t);
@@ -129,13 +132,7 @@ export default function EventScreen() {
               </View>
             </MapMarker>
             {live ? (
-              <>
-                {members
-                  .filter((m) => m.location && !m.sharing_paused && statusOf(m.id) !== 'no' && distanceTo(e, m) !== 0)
-                  .map((m) => (
-                    <MemberMarker key={m.id} member={m} stale={false} onPress={() => router.push({ pathname: '/member/[id]', params: { id: m.id } })} />
-                  ))}
-              </>
+              <PeopleMarkers members={members.filter((m) => m.location && !m.sharing_paused && statusOf(m.id) !== 'no' && distanceTo(e, m) !== 0)} now={now} onRide={setRide} />
             ) : undefined}
           </FamilyMap>
         </View>
@@ -193,6 +190,7 @@ export default function EventScreen() {
         {!!memberById(e.created_by) && <Text style={{ color: c.textMuted, fontSize: 13, textAlign: 'center' }}>Added by {e.created_by === me ? 'you' : memberById(e.created_by)?.display_name}</Text>}
         {canEdit && <Button title="Delete event" variant="ghost" color={c.danger} onPress={remove} />}
       </View>
+      <RideSheet people={ride} onClose={() => setRide(null)} />
     </ScrollView>
   );
 }

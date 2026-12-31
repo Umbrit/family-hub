@@ -187,7 +187,7 @@ function NotificationsPage() {
       <Card>
         <ToggleRow icon="chatbubbles" title="Chat messages" value={profile.notify_chat} onChange={toggle('notify_chat')} />
         <ToggleRow icon="battery-dead" title="Low battery" subtitle="When a phone drops below 15%" value={profile.notify_low_battery} onChange={toggle('notify_low_battery')} />
-        <ToggleRow icon="car" title="Drive started" subtitle="When someone starts driving" value={profile.notify_drives} onChange={toggle('notify_drives')} />
+        <ToggleRow icon="car" title="Drive started" subtitle="Not sent to people in the same car" value={profile.notify_drives} onChange={toggle('notify_drives')} />
       </Card>
       <Card>
         <Row icon="location" title="Arrivals & departures" subtitle="Choose per person in each place" onPress={() => router.navigate('/(tabs)/places')} />

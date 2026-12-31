@@ -2,7 +2,7 @@
  * Turns a day of raw position fixes into what a person did: timed stops, timed journeys and
  * stretches with no updates. Used by the day map, its slider and the timeline.
  */
-import type { TripMode } from './activity';
+import { tripMode, type TripMode } from './activity';
 import { haversine } from './format';
 import type { Place, PlaceEvent, Trip } from './types';
 
@@ -117,7 +117,7 @@ export function buildDay(raw: Fix[], places: Place[], trips: Trip[] = [], events
     }
     out.push({
       id: `m${from}`, kind: 'move', from, to, points, distance: metres,
-      mode: trip?.mode ?? guessMode(metres, to - from),
+      mode: trip?.mode ? tripMode(trip) : guessMode(metres, to - from),
       topSpeed: trip?.max_speed ?? null, passengers: trip?.passengers ?? [], active: trip?.status === 'active',
     });
   };

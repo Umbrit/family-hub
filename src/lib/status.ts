@@ -1,13 +1,13 @@
 import type { IconName } from '@/components/ui';
 import { ACTIVITY, activityOf } from './activity';
-import { haversine, speed, timeAgo } from './format';
+import { haversine, joinNames, speed, timeAgo } from './format';
 import type { Member, Place } from './types';
 
 export const STALE_MS = 30 * 60 * 1000;
 
 export type MemberStatus = { line: string; tone: 'ok' | 'moving' | 'muted'; icon: IconName };
 
-export function memberStatus(m: Member, places: Place[], now = Date.now()): MemberStatus {
+export function memberStatus(m: Member, places: Place[], now = Date.now(), withNames: string[] = []): MemberStatus {
   if (m.sharing_paused) return { line: 'Location sharing paused', tone: 'muted', icon: 'pause-circle' };
   const l = m.location;
   if (!l) return { line: 'Waiting for first location…', tone: 'muted', icon: 'time' };
@@ -18,10 +18,11 @@ export function memberStatus(m: Member, places: Place[], now = Date.now()): Memb
   const found = places.find((p) => p.id === l.place_id);
   const at = found && haversine(l.lat, l.lng, found.lat, found.lng) <= found.radius + 200 ? found : undefined;
   // inside a place's zone it's "At Home" even if they're pottering about; only real driving overrides it
-  const here = !!at && act !== 'flying' && !(act === 'driving' && (l.speed ?? 0) >= 5);
+  const here = !!at && act !== 'flying' && !((act === 'driving' || act === 'train') && (l.speed ?? 0) >= 5);
   if (act !== 'still' && !stale && !here) {
     const a = ACTIVITY[act];
-    return { line: a.showSpeed ? `${a.label} · ${speed(l.speed)}` : a.label, tone: 'moving', icon: a.icon };
+    const label = withNames.length ? `${a.label} with ${joinNames(withNames)}` : a.label;
+    return { line: a.showSpeed ? `${label} · ${speed(l.speed)}` : label, tone: 'moving', icon: a.icon };
   }
   if (at) return { line: `At ${at.name} · ${age}`, tone: stale ? 'muted' : 'ok', icon: 'location' };
   const near = nearestPlace(l.lat, l.lng, places);

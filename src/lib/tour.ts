@@ -143,6 +143,16 @@ export const RELEASES: Release[] = [
       { target: 'add-event', route: () => '/(tabs)/events', text: 'Tap Add to plan something. Everyone can say if they’re coming.' },
     ],
   },
+  {
+    id: '2026-12-31-rides',
+    title: 'What’s new',
+    points: [
+      { icon: 'car', text: 'Driving shows as a car on the map. Travel together and you share one, until someone gets out' },
+      { icon: 'train', text: 'Trains are recognised too' },
+      { icon: 'notifications-off', text: 'No “started driving” alerts about people you’re in the car with' },
+    ],
+    steps: [],
+  },
 ];
 
 const SEEN_KEY = 'fh.releaseSeen.v1';

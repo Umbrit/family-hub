@@ -7,13 +7,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CircleMenu } from '@/components/CircleMenu';
 import { FamilyMap, MapMarker, type FamilyMapRef } from '@/components/FamilyMap';
 import { MapTypeSheet } from '@/components/MapTypeSheet';
-import { MemberMarker } from '@/components/MemberMarker';
+import { PeopleMarkers } from '@/components/PeopleMarkers';
+import { RideSheet } from '@/components/RideSheet';
 import { CheckInModal, SosModal } from '@/components/SafetySheets';
 import { openEvent } from '@/components/EventCard';
 import { Avatar, BatteryBadge, IconButton, type IconName } from '@/components/ui';
 import { TourTarget } from '@/components/Tour';
 import { nextUp, whenText } from '@/lib/events';
 import { getAndReportNow } from '@/lib/location';
+import { groupRides, ridingWith } from '@/lib/rides';
 import { memberStatus, STALE_MS } from '@/lib/status';
 import { supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
@@ -48,6 +50,7 @@ export default function MapScreen() {
   const [unread, setUnread] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [onMe, setOnMe] = useState(false); // the last tap centred on you: the next shows everyone
+  const [ride, setRide] = useState<Member[] | null>(null); // the shared car that was tapped
   const next = nextUp(events, now);
   const head = HANDLE + (next ? EVENT : 0);
   const PEEK = head + ROW * Math.min(2, Math.max(1, members.length)) + 8;
@@ -91,6 +94,8 @@ export default function MapScreen() {
       ),
     [members, me?.id],
   );
+
+  const rides = useMemo(() => groupRides(members, now), [members, now]);
 
   const fitAll = useCallback(() => {
     map.current?.fit(
@@ -180,15 +185,7 @@ export default function MapScreen() {
             </View>
           </MapMarker>
         ))}
-        {located.map((m) => (
-          <MemberMarker
-            key={m.id}
-            at={snapped[m.id]}
-            member={m}
-            stale={now - new Date(m.location!.updated_at).getTime() > STALE_MS}
-            onPress={() => router.push({ pathname: '/member/[id]', params: { id: m.id } })}
-          />
-        ))}
+        <PeopleMarkers members={located} now={now} at={snapped} onRide={setRide} />
       </FamilyMap>
 
       {/* top bar */}
@@ -268,7 +265,7 @@ export default function MapScreen() {
         </View>
         <ScrollView contentContainerStyle={{ paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
           {sorted.map((m) => {
-            const row = <PersonRow key={m.id} m={m} isMe={m.id === me?.id} me={me} now={now} places={places} />;
+            const row = <PersonRow key={m.id} m={m} isMe={m.id === me?.id} me={me} riding={ridingWith(rides, m.id)} now={now} places={places} />;
             return m.id === sorted.find((x) => x.id !== me?.id)?.id ? (
               <TourTarget key={m.id} id="person-row">
                 {row}
@@ -286,6 +283,7 @@ export default function MapScreen() {
         </ScrollView>
       </Animated.View>
 
+      <RideSheet people={ride} onClose={() => setRide(null)} />
       <CircleMenu visible={menu} onClose={() => setMenu(false)} />
       <MapTypeSheet visible={mapType} onClose={() => setMapType(false)} />
       <SosModal visible={sos} onClose={() => setSos(false)} />
@@ -294,11 +292,11 @@ export default function MapScreen() {
   );
 }
 
-function PersonRow({ m, isMe, me, now, places }: { m: Member; isMe: boolean; me?: Member; now: number; places: ReturnType<typeof useFamily>['places'] }) {
+function PersonRow({ m, isMe, me, now, places, riding }: { riding: string[]; m: Member; isMe: boolean; me?: Member; now: number; places: ReturnType<typeof useFamily>['places'] }) {
   const c = useColors();
   useUnits(); // re-render when units change in Settings
   const live = etaFor(useEtaWatches(), m.id);
-  const base = memberStatus(m, places, now);
+  const base = memberStatus(m, places, now, riding);
   const st =
     live && live.eta_seconds != null
       ? { line: `${etaText(live.eta_seconds)} to ${live.dest_name}`, tone: 'moving' as const, icon: 'time' as IconName }
