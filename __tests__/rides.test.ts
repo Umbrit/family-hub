@@ -1,5 +1,6 @@
 import { activityOf, tripMode } from '@/lib/activity';
 import { groupRides, ridingWith } from '@/lib/rides';
+import { groupSpots } from '@/lib/spots';
 import type { Member } from '@/lib/types';
 import { classify, type Pt } from '../supabase/functions/rail/classify';
 
@@ -50,4 +51,22 @@ describe('train or road', () => {
   it('on the road, away from the line', () => expect(classify(along(200), { rail: [line(0)], road: [line(200)] })).toBe('road'));
   it('a road right beside the line says nothing', () => expect(classify(along(0), { rail: [line(0)], road: [line(20)] })).toBe('unsure'));
   it('nowhere near either says nothing', () => expect(classify(along(1000), { rail: [line(0)], road: [line(200)] })).toBe('unsure'));
+});
+
+describe('people in the same spot', () => {
+  const still = (id: string, lat: number, place_id: string | null) => m(id, 5, [], { activity: 'still', lat, place_id });
+  const keys = (l: Member[], c = {}) => groupSpots(l, c).map((s) => s.key).sort();
+  const home = { lat: 51, lng: 0 };
+  it('everyone at home is one group in the middle', () => {
+    const s = groupSpots([still('a', 51.0005, 'home'), still('b', 50.9996, 'home'), still('c', 51.2, null)], { a: home, b: home });
+    expect(s).toHaveLength(2);
+    expect(s[0]).toMatchObject({ key: 'a+b', placeId: 'home', ...home });
+  });
+  it('side by side anywhere is a group, down the road is not', () => {
+    expect(keys([still('a', 51, null), still('b', 51.0002, null)])).toEqual(['a+b']);
+    expect(keys([still('a', 51, null), still('b', 51.002, null)])).toEqual(['a', 'b']);
+  });
+  it('someone walking past a place is not in it', () => {
+    expect(keys([still('a', 51, 'home'), still('b', 51.0001, null)], { a: home })).toEqual(['a', 'b']);
+  });
 });

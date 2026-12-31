@@ -93,7 +93,14 @@ export function buildDay(raw: Fix[], places: Place[], trips: Trip[] = [], events
   const out: Segment[] = [];
   const pts = (a: number, b: number) => ps.slice(a, b + 1).map(({ lat, lng, t }) => ({ lat, lng, t }));
 
+  // where one kind of travel turned into another (parked and walked on), according to the server
+  const turns = trips.flatMap((t) => [t.started_at, t.ended_at]).flatMap((t) => (t ? [new Date(t).getTime()] : []));
   const addMove = (a: number, b: number) => {
+    const cuts = [a];
+    for (let k = a + 1; k < b; k++) if (turns.some((t) => t > ps[k - 1].t && t <= ps[k].t) && ps[b].t - ps[k].t > 30_000 && ps[k].t - ps[cuts[cuts.length - 1]].t > 30_000) cuts.push(k);
+    for (let k = 0; k < cuts.length; k++) addLeg(cuts[k], cuts[k + 1] ?? b);
+  };
+  const addLeg = (a: number, b: number) => {
     if (b <= a) return;
     const points = pts(a, b);
     let metres = 0;
@@ -115,9 +122,19 @@ export function buildDay(raw: Fix[], places: Place[], trips: Trip[] = [], events
         most = shared;
       }
     }
+    const mode = trip?.mode ? tripMode(trip) : guessMode(metres, to - from);
+    const prev = out[out.length - 1];
+    if (prev?.kind === 'move' && prev.to === from && (prev.mode === mode || !trip)) {
+      // the same journey carrying on
+      prev.to = to;
+      prev.points.push(...points.slice(1));
+      prev.distance += metres;
+      prev.topSpeed = Math.max(prev.topSpeed ?? 0, trip?.max_speed ?? 0) || null;
+      prev.active = trip?.status === 'active';
+      return;
+    }
     out.push({
-      id: `m${from}`, kind: 'move', from, to, points, distance: metres,
-      mode: trip?.mode ? tripMode(trip) : guessMode(metres, to - from),
+      id: `m${from}`, kind: 'move', from, to, points, distance: metres, mode,
       topSpeed: trip?.max_speed ?? null, passengers: trip?.passengers ?? [], active: trip?.status === 'active',
     });
   };

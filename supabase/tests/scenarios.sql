@@ -985,3 +985,59 @@ select t_as(t_id('Kim'));
 set role authenticated;
 do $$ begin perform rail_take(gen_random_uuid()); raise exception 'FAIL app users can call rail_take'; exception when insufficient_privilege then raise notice 'ok  rail functions are server-only'; end $$;
 reset role;
+
+-- ---------------------------------------------------------------- 14. walking + biking + driving in one outing
+select t_clear();
+-- a journey given as (mode speed, seconds), reported every 10 s with GPS wobble; returns what the family saw live
+create function t_trip(p_user text, p_ago double precision, p_v double precision[], p_s int[], p_wobble double precision default 6)
+returns text[] language plpgsql as $$
+declare m double precision := 0; el int := 0; i int; k int; sp double precision; seen text[] := '{}'; a text;
+begin
+  perform t_user(p_user);
+  insert into circle_members (circle_id, user_id) values ('00000000-0000-0000-0000-0000000000c1', t_id(p_user));
+  perform setseed(0.42);
+  perform t_report(p_user, array[[51.0, 1.0, 0, p_ago + 60]]);
+  for i in 1..cardinality(p_v) loop
+    for k in 1..p_s[i] / 10 loop
+      el := el + 10;
+      -- wheels speed up and slow down; feet are steady
+      sp := case when p_v[i] > 8 then p_v[i] * (0.65 + 0.6 * abs(sin(el / 23.0))) when p_v[i] > 3 then p_v[i] * (0.85 + 0.3 * random()) else p_v[i] * (0.9 + 0.2 * random()) end;
+      m := m + sp * 10;
+      perform t_report(p_user, array[[51.0 + (m + (random() - 0.5) * 2 * p_wobble) / 111195.0, 1.0 + (random() - 0.5) * 2 * p_wobble / 70000.0,
+        case when p_wobble > 10 and k % 9 = 0 then 9 else sp end, p_ago - el]]);
+      select activity into a from member_locations where user_id = t_id(p_user);
+      if cardinality(seen) = 0 or seen[cardinality(seen)] <> a then seen := seen || a; end if;
+    end loop;
+  end loop;
+  perform t_report(p_user, array[[51.0 + m / 111195.0, 1.0, 0, p_ago - el - 20], [51.0 + m / 111195.0, 1.0, 0, p_ago - el - 280]]);
+  return seen;
+end $$;
+create function t_modes(p_user text) returns text language sql as $$
+  select string_agg(mode, ' > ' order by started_at) from trips where user_id = t_id(p_user) and status = 'done' $$;
+
+select t_eq('walk then bike, live', t_trip('Wb', 3000, array[1.4, 4.8], array[400, 600]), array['still', 'walking', 'cycling']);
+select t_eq('walk then bike, saved', t_modes('Wb'), 'walk > cycle');
+select t_eq('walk, drive, walk, live', t_trip('Wdw', 1500, array[1.4, 11, 1.3], array[300, 600, 300]), array['still', 'walking', 'driving', 'walking']);
+select t_eq('walk, drive, walk, saved', t_modes('Wdw'), 'walk > drive > walk');
+select t_eq('bike, lock it up, drive', (t_trip('Bd', 3600, array[4.8, 0, 11], array[600, 90, 600]))[2:3], array['cycling', 'driving']);
+select t_eq('bike then car, saved', t_modes('Bd'), 'cycle > drive');
+select t_eq('drive then bike, saved', (select t_modes('Db') from t_trip('Db', 3600, array[11, 0, 4.8], array[600, 90, 600])), 'drive > cycle');
+select t_eq('a town drive with red lights is one drive', (select t_modes('Town') from t_trip('Town', 3000, array[9.5, 0, 9, 0, 10], array[150, 60, 120, 50, 200])), 'drive');
+select t_eq('a bike ride with red lights is one ride', (select t_modes('Bike') from t_trip('Bike', 3000, array[5, 0, 4.6, 0, 5.2], array[200, 60, 180, 50, 200])), 'cycle');
+select t_eq('a walk with jumpy speed readings is a walk', (select t_modes('Jump') from t_trip('Jump', 3000, array[1.3], array[900], 14)), 'walk');
+select t_eq('a run is a run', (select t_modes('Runs') from t_trip('Runs', 3000, array[2.9], array[700])), 'run');
+select t_eq('a car park crawl does not cut the drive', (select t_modes('Crawl') from t_trip('Crawl', 3000, array[11, 1.5, 11], array[300, 60, 300])), 'drive');
+select t_eq('no gaps between the legs', (select count(*)::int from trips a where a.user_id = t_id('Wdw') and a.mode <> 'walk'
+  and (not exists (select 1 from trips b where b.user_id = a.user_id and b.ended_at = a.started_at) or not exists (select 1 from trips b where b.user_id = a.user_id and b.started_at = a.ended_at))), 0);
+select t_flush_drives();
+select t_eq('the drive after a walk is announced', 'Wdw started driving' = any(t_notes('Kim', 'drive')), true);
+select t_eq('a bike ride never is', 'Bike started driving' = any(t_notes('Kim', 'drive')) or 'Wb started driving' = any(t_notes('Kim', 'drive')), false);
+
+-- a long trip stays quick to process (one fix a second for half an hour)
+insert into location_history (user_id, lat, lng, accuracy, speed, recorded_at)
+select t_id('Runs'), 52 + i * 10 / 111195.0, 1, 8, 10, now() - interval '1 day' + make_interval(secs => i) from generate_series(1, 1800) i;
+do $$ declare a timestamptz := clock_timestamp(); begin
+  perform * from journey_legs(t_id('Runs'), now() - interval '1 day', now() - interval '23 hours');
+  raise notice 'ok  30 minutes at 1 Hz takes % ms', round(extract(epoch from clock_timestamp() - a) * 1000);
+  if clock_timestamp() - a > interval '400 milliseconds' then raise exception 'FAIL journey_legs is slow'; end if;
+end $$;

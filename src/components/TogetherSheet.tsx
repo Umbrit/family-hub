@@ -2,16 +2,16 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Pressable, Text } from 'react-native';
 import { useColors } from '@/lib/theme';
-import type { Member } from '@/lib/types';
+import type { Together } from './PeopleMarkers';
 import { Sheet } from './Sheet';
 import { Avatar } from './ui';
 
-/** Tapping a shared car: pick whose profile to open. */
-export function RideSheet({ people, onClose }: { people: Member[] | null; onClose: () => void }) {
+/** Tapping a group or a shared car: pick whose profile to open. */
+export function TogetherSheet({ group, onClose }: { group: Together | null; onClose: () => void }) {
   const c = useColors();
   return (
-    <Sheet visible={!!people} onClose={onClose} title="Travelling together">
-      {people?.map((p) => (
+    <Sheet visible={!!group} onClose={onClose} title={group?.title}>
+      {group?.people.map((p) => (
         <Pressable
           key={p.id}
           accessibilityRole="button"

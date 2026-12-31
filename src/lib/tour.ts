@@ -153,6 +153,16 @@ export const RELEASES: Release[] = [
     ],
     steps: [],
   },
+  {
+    id: '2026-12-31-legs',
+    title: 'What’s new',
+    points: [
+      { icon: 'bicycle', text: 'Walking, biking and driving are told apart better, even in one trip' },
+      { icon: 'people', text: 'People in the same place show as one group. Tap it to see who' },
+      { icon: 'car', text: 'Driving shows as a car, trains as a train, and you share one when you travel together' },
+    ],
+    steps: [],
+  },
 ];
 
 const SEEN_KEY = 'fh.releaseSeen.v1';

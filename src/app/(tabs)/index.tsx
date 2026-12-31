@@ -7,8 +7,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CircleMenu } from '@/components/CircleMenu';
 import { FamilyMap, MapMarker, type FamilyMapRef } from '@/components/FamilyMap';
 import { MapTypeSheet } from '@/components/MapTypeSheet';
-import { PeopleMarkers } from '@/components/PeopleMarkers';
-import { RideSheet } from '@/components/RideSheet';
+import { PeopleMarkers, type Together } from '@/components/PeopleMarkers';
+import { TogetherSheet } from '@/components/TogetherSheet';
 import { CheckInModal, SosModal } from '@/components/SafetySheets';
 import { openEvent } from '@/components/EventCard';
 import { Avatar, BatteryBadge, IconButton, type IconName } from '@/components/ui';
@@ -50,7 +50,7 @@ export default function MapScreen() {
   const [unread, setUnread] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [onMe, setOnMe] = useState(false); // the last tap centred on you: the next shows everyone
-  const [ride, setRide] = useState<Member[] | null>(null); // the shared car that was tapped
+  const [group, setGroup] = useState<Together | null>(null); // the group or shared car that was tapped
   const next = nextUp(events, now);
   const head = HANDLE + (next ? EVENT : 0);
   const PEEK = head + ROW * Math.min(2, Math.max(1, members.length)) + 8;
@@ -158,19 +158,14 @@ export default function MapScreen() {
   );
   const togglePanel = useCallback(() => snap(!pos.current.open), [snap]);
 
-  // people inside a place sit at its centre (a few together fan out a little), no zone circles on the map
+  // people inside a place sit at its centre , no zone circles on the map
   const snapped = useMemo(() => {
     const out: Record<string, { lat: number; lng: number }> = {};
     for (const p of places) {
       const here = located.filter(
         (m) => m.location?.place_id === p.id && !m.sharing_paused && haversine(m.location.lat, m.location.lng, p.lat, p.lng) <= p.radius + 200,
       );
-      here.forEach((m, i) => {
-        if (here.length === 1) return void (out[m.id] = { lat: p.lat, lng: p.lng });
-        const a = (i / here.length) * 2 * Math.PI;
-        const r = 18; // metres
-        out[m.id] = { lat: p.lat + (r * Math.sin(a)) / 111_320, lng: p.lng + (r * Math.cos(a)) / (111_320 * Math.cos((p.lat * Math.PI) / 180)) };
-      });
+      here.forEach((m) => (out[m.id] = { lat: p.lat, lng: p.lng }));
     }
     return out;
   }, [places, located]);
@@ -185,7 +180,7 @@ export default function MapScreen() {
             </View>
           </MapMarker>
         ))}
-        <PeopleMarkers members={located} now={now} at={snapped} onRide={setRide} />
+        <PeopleMarkers members={located} now={now} at={snapped} placeName={(id) => places.find((p) => p.id === id)?.name} onTogether={setGroup} />
       </FamilyMap>
 
       {/* top bar */}
@@ -283,7 +278,7 @@ export default function MapScreen() {
         </ScrollView>
       </Animated.View>
 
-      <RideSheet people={ride} onClose={() => setRide(null)} />
+      <TogetherSheet group={group} onClose={() => setGroup(null)} />
       <CircleMenu visible={menu} onClose={() => setMenu(false)} />
       <MapTypeSheet visible={mapType} onClose={() => setMapType(false)} />
       <SosModal visible={sos} onClose={() => setSos(false)} />
