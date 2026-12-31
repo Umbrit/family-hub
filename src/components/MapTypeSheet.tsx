@@ -13,11 +13,19 @@ const THUMBS: Record<MapStyleId, number> = {
 
 /** Picker for Auto / Standard / Satellite. Day & night switch by themselves. */
 export function MapTypeSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  return (
+    <Sheet visible={visible} onClose={onClose} title="Map type">
+      <MapTypePicker onPick={onClose} />
+    </Sheet>
+  );
+}
+
+export function MapTypePicker({ onPick }: { onPick?: () => void }) {
   const c = useColors();
   const current = useMapStyleId();
   const night = useMapNight();
   return (
-    <Sheet visible={visible} onClose={onClose} title="Map type">
+    <>
       <View style={styles.grid}>
         {MAP_STYLES.map((s) => {
           const on = s.id === current;
@@ -29,7 +37,7 @@ export function MapTypeSheet({ visible, onClose }: { visible: boolean; onClose: 
               onPress={() => {
                 Haptics.selectionAsync().catch(() => undefined);
                 setMapStyle(s.id);
-                onClose();
+                onPick?.();
               }}
               style={({ pressed }) => [styles.cell, { opacity: pressed ? 0.85 : 1 }]}
             >
@@ -55,17 +63,17 @@ export function MapTypeSheet({ visible, onClose }: { visible: boolean; onClose: 
           {night ? 'Night map is on' : 'Day map is on'}. It switches by itself at sunset and sunrise, or when your phone is in dark mode.
         </Text>
       </View>
-    </Sheet>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
   grid: { flexDirection: 'row', justifyContent: 'space-between' },
   cell: { width: '31.5%' },
-  thumbWrap: { borderRadius: 18, overflow: 'hidden', aspectRatio: 1 },
+  thumbWrap: { borderRadius: 24, overflow: 'hidden', aspectRatio: 1 },
   thumb: { width: '100%', height: '100%' },
   check: { position: 'absolute', top: 6, right: 6, width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   label: { fontSize: 15, fontWeight: '800', marginTop: 8 },
   hint: { fontSize: 12.5, marginTop: 1, lineHeight: 16 },
-  note: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 14, marginTop: 18 },
+  note: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: 20, marginTop: 18 },
 });

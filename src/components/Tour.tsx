@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Animated, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { endTour, nextStep, RELEASES, startTour, useTour } from '@/lib/tour';
 import { useColors } from '@/lib/theme';
@@ -12,7 +12,7 @@ import type { IconName } from './ui';
 const targets = new Map<string, ComponentRef<typeof View>>();
 
 /** Wrap a button so the tour can point at it. */
-export function TourTarget({ id, children }: { id: string; children: ReactNode }) {
+export function TourTarget({ id, style, children }: { id: string; style?: StyleProp<ViewStyle>; children: ReactNode }) {
   const ref = useRef<ComponentRef<typeof View>>(null);
   useEffect(() => {
     const v = ref.current;
@@ -22,7 +22,7 @@ export function TourTarget({ id, children }: { id: string; children: ReactNode }
     };
   }, [id]);
   return (
-    <View ref={ref} collapsable={false}>
+    <View ref={ref} collapsable={false} style={style}>
       {children}
     </View>
   );

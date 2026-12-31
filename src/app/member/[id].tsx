@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
 import * as Location from 'expo-location';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { DayTimeline } from '@/components/DayTimeline';
@@ -11,9 +11,9 @@ import { RenameSheet } from '@/components/RenameSheet';
 import { RingSheet } from '@/components/RingSheet';
 import { SafetyAlerts } from '@/components/SafetyAlerts';
 import { TourTarget } from '@/components/Tour';
-import { Avatar, BatteryBadge, Chip, Empty, SectionTitle, type IconName } from '@/components/ui';
+import { Avatar, BatteryBadge, Empty, IconButton, type IconName } from '@/components/ui';
 import { dayRange, useDayHistory } from '@/lib/dayHistory';
-import { clockTime, dayLabel, distance, haversine, speed, timeAgo } from '@/lib/format';
+import { clockTime, dayLabel, distance, haversine } from '@/lib/format';
 import { etaFor, etaText, stopEta, useEtaWatches } from '@/lib/eta';
 import { memberStatus } from '@/lib/status';
 import { errorMessage, supabase } from '@/lib/supabase';
@@ -23,7 +23,14 @@ import { useUnits } from '@/lib/units';
 import { useAuth } from '@/state/auth';
 import { useFamily } from '@/state/family';
 
-export default function MemberDetail() {
+/** The background service opens /member/<user_id> for alerts it doesn't know; events use "event:<id>". */
+export default function MemberRoute() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  if (id?.startsWith('event:')) return <Redirect href={{ pathname: '/event/[id]', params: { id: id.slice(6) } }} />;
+  return <MemberDetail />;
+}
+
+function MemberDetail() {
   const c = useColors();
   useUnits(); // re-render when units change in Settings
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -33,6 +40,7 @@ export default function MemberDetail() {
   const m = memberById(id);
   const map = useRef<FamilyMapRef>(null);
   const [day, setDay] = useState(0);
+  const [tab, setTab] = useState<'day' | 'alerts'>('day');
   const [address, setAddress] = useState<string | null>(null);
   const [pinging, setPinging] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -116,7 +124,7 @@ export default function MemberDetail() {
       <RenameSheet memberId={renaming ? m.id : null} onClose={() => setRenaming(false)} />
       <EtaSheet subjectId={etaPick ? m.id : null} onClose={() => setEtaPick(false)} />
       <RingSheet memberId={ringing ? m.id : null} name={m.display_name} onClose={() => setRinging(false)} />
-      <View style={{ height: 290 }}>
+      <View style={{ height: 270 }}>
         <FamilyMap
           ref={map}
           style={StyleSheet.absoluteFill}
@@ -134,7 +142,7 @@ export default function MemberDetail() {
           ) : undefined}
           {loc && day === 0 ? (
             <MapMarker coord={snap ?? { lat: loc.lat, lng: loc.lng }}>
-              <Avatar name={m.display_name} color={m.avatar_color} size={38} ring="#fff" />
+              <Avatar id={m.id} name={m.display_name} color={m.avatar_color} size={38} ring="#fff" />
             </MapMarker>
           ) : undefined}
         </FamilyMap>
@@ -152,7 +160,7 @@ export default function MemberDetail() {
         <View style={[styles.hero, { backgroundColor: c.card }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
             <View style={[styles.ring, { borderColor: status?.tone === 'moving' ? c.primary : loc?.place_id ? c.accent : c.border }]}>
-              <Avatar name={m.display_name} color={m.avatar_color} size={56} />
+              <Avatar id={m.id} name={m.display_name} color={m.avatar_color} size={56} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ color: c.text, fontSize: 22, fontWeight: '800', letterSpacing: -0.3 }} numberOfLines={1}>
@@ -222,40 +230,42 @@ export default function MemberDetail() {
           </View>
         )}
 
-        {loc && (
-          <View style={styles.stats}>
-            <Stat icon="time" label="Updated" value={timeAgo(loc.updated_at)} />
-            <Stat icon="locate" label="Accuracy" value={loc.accuracy != null ? distance(loc.accuracy) : '—'} />
-            <Stat icon="speedometer" label="Speed" value={speed(loc.speed)} />
-          </View>
-        )}
-
         {!isMe && (
-          <TourTarget id="safety-alerts">
-            <SafetyAlerts memberId={m.id} name={m.display_name} />
-          </TourTarget>
+          <View style={[styles.tabs, { backgroundColor: c.card }]}>
+            <Tab label="Day" on={tab === 'day'} onPress={() => setTab('day')} />
+            <TourTarget id="safety-alerts" style={{ flex: 1 }}>
+              <Tab label="Alerts" on={tab === 'alerts'} onPress={() => setTab('alerts')} />
+            </TourTarget>
+          </View>
         )}
-
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }} style={{ marginTop: 14, marginHorizontal: -16 }}>
-          <View style={{ width: 8 }} />
-          {Array.from({ length: 7 }, (_, i) => (
-            <Chip key={i} label={i === 0 ? 'Today' : i === 1 ? 'Yesterday' : dayLabel(dayRange(i).start).split(',')[0]} active={day === i} onPress={() => setDay(i)} />
-          ))}
-          <View style={{ width: 8 }} />
-        </ScrollView>
-
-        <SectionTitle>{moves.length ? `Timeline · ${moves.length} ${moves.length === 1 ? 'journey' : 'journeys'} · ${distance(travelled)}` : 'Timeline'}</SectionTitle>
-        {loadingDay ? (
-          <ActivityIndicator color={c.primary} style={{ marginTop: 16 }} />
-        ) : segments.length === 0 ? (
-          <View style={[styles.emptyDay, { backgroundColor: c.card }]}>
-            <Ionicons name="moon" size={20} color={c.textMuted} />
-            <Text style={{ color: c.textMuted, fontSize: 14 }}>No location updates this day.</Text>
-          </View>
-        ) : (
-          <View style={[styles.timeline, { backgroundColor: c.card }]}>
-            <DayTimeline segments={newestFirst} onPress={(s) => openDay(s.from)} nameOf={(u) => memberById(u)?.display_name} />
-          </View>
+        {tab === 'alerts' && !isMe && <SafetyAlerts memberId={m.id} name={m.display_name} />}
+        {(tab === 'day' || isMe) && (
+          <>
+            <View style={styles.dayRow}>
+              <IconButton icon="chevron-back" label="Day before" size={40} color={day < 6 ? c.text : c.border} onPress={() => setDay(Math.min(6, day + 1))} />
+              <View style={{ flex: 1, alignItems: 'center' }}>
+                <Text style={{ color: c.text, fontSize: 16, fontWeight: '800' }}>{day === 0 ? 'Today' : day === 1 ? 'Yesterday' : dayLabel(dayRange(day).start)}</Text>
+                {moves.length > 0 && (
+                  <Text style={{ color: c.textMuted, fontSize: 13, marginTop: 1 }}>
+                    {moves.length} {moves.length === 1 ? 'journey' : 'journeys'} · {distance(travelled)}
+                  </Text>
+                )}
+              </View>
+              <IconButton icon="chevron-forward" label="Day after" size={40} color={day > 0 ? c.text : c.border} onPress={() => setDay(Math.max(0, day - 1))} />
+            </View>
+            {loadingDay ? (
+              <ActivityIndicator color={c.primary} style={{ marginTop: 16 }} />
+            ) : segments.length === 0 ? (
+              <View style={[styles.emptyDay, { backgroundColor: c.card }]}>
+                <Ionicons name="moon" size={20} color={c.textMuted} />
+                <Text style={{ color: c.textMuted, fontSize: 14 }}>No location updates this day.</Text>
+              </View>
+            ) : (
+              <View style={[styles.timeline, { backgroundColor: c.card }]}>
+                <DayTimeline segments={newestFirst} onPress={(s) => openDay(s.from)} nameOf={(u) => memberById(u)?.display_name} />
+              </View>
+            )}
+          </>
         )}
       </View>
     </ScrollView>
@@ -276,33 +286,30 @@ function Action({ icon, label, onPress, disabled, busy }: { icon: IconName; labe
   );
 }
 
-function Stat({ icon, label, value }: { icon: IconName; label: string; value: string }) {
+function Tab({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
   const c = useColors();
   return (
-    <View style={[styles.stat, { backgroundColor: c.card }]}>
-      <Ionicons name={icon} size={16} color={c.textMuted} />
-      <Text style={{ color: c.text, fontWeight: '800', fontSize: 15, marginTop: 6 }} numberOfLines={1}>
-        {value}
-      </Text>
-      <Text style={{ color: c.textMuted, fontSize: 12, marginTop: 1 }}>{label}</Text>
-    </View>
+    <Pressable onPress={onPress} accessibilityRole="tab" accessibilityState={{ selected: on }} style={[styles.tab, on && { backgroundColor: c.primary }]}>
+      <Text style={{ color: on ? '#fff' : c.textMuted, fontWeight: '800', fontSize: 15 }}>{label}</Text>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  eta: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20, marginTop: 12 },
+  eta: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 24, marginTop: 12 },
   etaIcon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   etaStop: { paddingHorizontal: 14, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   flag: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: '#fff' },
-  hero: { borderRadius: 24, padding: 16, marginTop: -28, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 16, shadowOffset: { width: 0, height: 4 }, elevation: 4 },
+  hero: { borderRadius: 28, padding: 16, marginTop: -28, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 16, shadowOffset: { width: 0, height: 4 }, elevation: 4 },
   ring: { borderWidth: 3, borderRadius: 34, padding: 2 },
   actions: { flexDirection: 'row', justifyContent: 'space-around', marginTop: 16 },
   action: { alignItems: 'center', gap: 6, flex: 1, maxWidth: 96 },
   actionIcon: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
-  stats: { flexDirection: 'row', gap: 10, marginTop: 12 },
-  stat: { flex: 1, borderRadius: 18, padding: 12 },
-  emptyDay: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 16, borderRadius: 18 },
-  timeline: { borderRadius: 20, padding: 8 },
+  tabs: { flexDirection: 'row', padding: 4, borderRadius: 25, marginTop: 12 },
+  tab: { flex: 1, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
+  dayRow: { flexDirection: 'row', alignItems: 'center', marginTop: 14, marginBottom: 10 },
+  emptyDay: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, padding: 18, borderRadius: 24 },
+  timeline: { borderRadius: 24, padding: 8 },
   dayButton: { position: 'absolute', top: 12, right: 12 },
   dayPill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 38, borderRadius: 19, paddingHorizontal: 14, elevation: 4, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
 });

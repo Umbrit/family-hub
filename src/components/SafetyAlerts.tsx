@@ -54,8 +54,7 @@ export function SafetyAlerts({ memberId, name }: { memberId: string; name: strin
 
   return (
     <>
-      <SectionTitle>Alerts</SectionTitle>
-      <Card>
+      <Card style={{ marginTop: 14 }}>
         {noShows
           .filter((a) => placeById(a.place_id))
           .map((a) => (

@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
+import { createContext, useContext, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   StyleSheet,
   Switch,
@@ -14,21 +15,26 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { battery as fmtBattery, initials } from '@/lib/format';
+import { usePhoto } from '@/lib/photos';
 import { radius, useColors } from '@/lib/theme';
 
 export type IconName = ComponentProps<typeof Ionicons>['name'];
 
 export function Avatar({
+  id,
   name,
   color,
   size = 44,
   ring,
 }: {
+  /** whose photo to show; without one (or before it loads) it's their initials */
+  id?: string | null;
   name: string;
   color: string;
   size?: number;
   ring?: string;
 }) {
+  const photo = usePhoto(id);
   return (
     <View
       style={{
@@ -40,9 +46,14 @@ export function Avatar({
         justifyContent: 'center',
         borderWidth: ring ? 3 : 0,
         borderColor: ring,
+        overflow: 'hidden',
       }}
     >
-      <Text style={{ color: '#fff', fontWeight: '700', fontSize: size * 0.38 }}>{initials(name)}</Text>
+      {photo ? (
+        <Image source={{ uri: photo }} style={{ width: '100%', height: '100%' }} fadeDuration={0} accessibilityLabel={name} />
+      ) : (
+        <Text style={{ color: '#fff', fontWeight: '700', fontSize: size * 0.38 }}>{initials(name)}</Text>
+      )}
     </View>
   );
 }
@@ -93,15 +104,19 @@ export function Button({
   );
 }
 
+/** true inside a sheet, where a white field would vanish into the white background */
+export const OnCard = createContext(false);
+
 export function Field({ label, ...props }: TextInputProps & { label?: string }) {
   const c = useColors();
+  const onCard = useContext(OnCard);
   return (
     <View style={{ marginBottom: 14 }}>
       {label && <Text style={[styles.label, { color: c.textMuted }]}>{label}</Text>}
       <TextInput
         placeholderTextColor={c.textMuted}
         {...props}
-        style={[styles.input, { backgroundColor: c.input, color: c.text, borderColor: c.border }, props.style]}
+        style={[styles.input, { backgroundColor: onCard ? c.input : c.card, color: c.text }, props.style]}
       />
     </View>
   );
@@ -109,7 +124,7 @@ export function Field({ label, ...props }: TextInputProps & { label?: string }) 
 
 export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   const c = useColors();
-  return <View style={[styles.card, { backgroundColor: c.card, borderColor: c.border }, style]}>{children}</View>;
+  return <View style={[styles.card, { backgroundColor: c.card }, style]}>{children}</View>;
 }
 
 export function Row({
@@ -133,7 +148,7 @@ export function Row({
   const content = (
     <View style={styles.row}>
       {icon && (
-        <View style={[styles.rowIcon, { backgroundColor: (iconColor ?? c.primary) + '1A' }]}>
+        <View style={[styles.rowIcon, { backgroundColor: (iconColor ?? (danger ? c.danger : c.primary)) + '1A' }]}>
           <Ionicons name={icon} size={20} color={iconColor ?? (danger ? c.danger : c.primary)} />
         </View>
       )}
@@ -180,12 +195,12 @@ export function ToggleRow(props: {
 
 export function SectionTitle({ children }: { children: ReactNode }) {
   const c = useColors();
-  return <Text style={[styles.section, { color: c.textMuted }]}>{children}</Text>;
+  return <Text style={[styles.section, { color: c.text }]}>{children}</Text>;
 }
 
 export function Divider() {
   const c = useColors();
-  return <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: c.border, marginLeft: 52 }} />;
+  return <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: c.border, marginLeft: 56 }} />;
 }
 
 export function Empty({ icon, title, body, action }: { icon: IconName; title: string; body?: string; action?: ReactNode }) {
@@ -221,45 +236,48 @@ export function BatteryBadge({ level, charging }: { level: number | null | undef
   );
 }
 
-export function Chip({ label, active, onPress }: { label: string; active?: boolean; onPress: () => void }) {
+/** onCard: it sits on the page background, so it's white rather than grey */
+export function Chip({ label, active, onCard, onPress }: { label: string; active?: boolean; onCard?: boolean; onPress: () => void }) {
   const c = useColors();
   return (
     <Pressable
       onPress={onPress}
-      style={[styles.chip, { backgroundColor: active ? c.primary : c.input, borderColor: active ? c.primary : c.border }]}
+      accessibilityRole="button"
+      accessibilityState={{ selected: !!active }}
+      style={[styles.chip, { backgroundColor: active ? c.primary : onCard ? c.card : c.input }]}
     >
-      <Text style={{ color: active ? '#fff' : c.text, fontWeight: '600', fontSize: 13 }}>{label}</Text>
+      <Text style={{ color: active ? '#fff' : c.text, fontWeight: '700', fontSize: 14 }}>{label}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   button: {
-    height: 52,
-    borderRadius: radius.md,
-    paddingHorizontal: 18,
+    height: 54,
+    borderRadius: 27,
+    paddingHorizontal: 20,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
   },
   buttonText: { fontSize: 16, fontWeight: '700' },
   label: { fontSize: 13, fontWeight: '600', marginBottom: 6 },
-  input: { height: 50, borderRadius: radius.md, paddingHorizontal: 14, fontSize: 16, borderWidth: 1 },
-  card: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 14, marginBottom: 16 },
+  input: { height: 54, borderRadius: radius.md, paddingHorizontal: 16, fontSize: 16 },
+  card: { borderRadius: radius.lg, paddingHorizontal: 16, marginBottom: 16 },
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, gap: 12 },
-  rowIcon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  rowIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   rowTitle: { fontSize: 16, fontWeight: '600' },
   rowSub: { fontSize: 13, marginTop: 2 },
-  section: { fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8, marginTop: 8, marginLeft: 4 },
+  section: { fontSize: 15, fontWeight: '800', letterSpacing: -0.1, marginBottom: 10, marginTop: 10, marginLeft: 6 },
   empty: { alignItems: 'center', padding: 32, gap: 10 },
   emptyIcon: { width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
   emptyTitle: { fontSize: 18, fontWeight: '700', textAlign: 'center' },
   emptyBody: { fontSize: 15, textAlign: 'center', lineHeight: 21, marginBottom: 8 },
-  chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill, borderWidth: 1 },
+  chip: { paddingHorizontal: 15, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
   header: { flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 20, paddingBottom: 14 },
   headerTitle: { fontSize: 30, fontWeight: '800', letterSpacing: -0.8 },
   headerSub: { fontSize: 14, marginTop: 2, fontWeight: '500' },
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 38, paddingHorizontal: 14, borderRadius: 19 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 42, paddingHorizontal: 16, borderRadius: 21 },
   badge: { position: 'absolute', top: 2, right: 2, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: '#EF4444', alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#fff' },
   badgeText: { color: '#fff', fontSize: 10, fontWeight: '800' },
   codeRow: { flexDirection: 'row', justifyContent: 'center', gap: 8, marginVertical: 8 },

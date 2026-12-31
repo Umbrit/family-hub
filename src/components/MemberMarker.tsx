@@ -15,7 +15,7 @@ function MemberMarkerBase({ member, onPress, stale, at }: { member: Member; onPr
     <MapMarker coord={at ?? { lat: l.lat, lng: l.lng }} anchor="bottom" onPress={onPress}>
       <View accessibilityLabel={member.display_name} style={[styles.wrap, { opacity: stale ? 0.65 : 1 }]}>
         <View style={[styles.pin, { backgroundColor: member.avatar_color }]}>
-          <Avatar name={member.display_name} color={member.avatar_color} size={40} ring="#fff" />
+          <Avatar id={member.id} name={member.display_name} color={member.avatar_color} size={40} ring="#fff" />
         </View>
         <View style={[styles.tail, { borderTopColor: member.avatar_color }]} />
         {moving && (

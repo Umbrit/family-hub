@@ -802,6 +802,79 @@ select t_eq('alerts: others can''t see them', (select count(*)::int from inactiv
 reset role;
 select t_clear();
 
+-- ---------------------------------------------------------------- 10b. photos and events
+create function t_family() returns uuid language sql security definer as $$ select circle_id from circle_members where user_id = t_id('Dad') limit 1 $$;
+reset role;
+select t_clear();
+do $$
+declare c uuid; ev uuid; r events; jpg text := '/9j/' || repeat('A', 400);
+begin
+  select circle_id into c from circle_members where user_id = t_id('Dad') order by joined_at limit 1;
+  perform t_as(t_id('Dad'));
+  perform set_profile_photo(jpg);
+  perform t_eq('photo: stored', (select data from profile_photos where user_id = t_id('Dad')), jpg);
+  perform t_eq('photo: phones are told', (select photo_at is not null from profiles where id = t_id('Dad')), true);
+  begin perform set_profile_photo(repeat('A', 400)); raise exception 'FAIL';
+  exception when check_violation then perform t_eq('photo: only pictures', true, true); end;
+
+  insert into events (circle_id, title, emoji, starts_at, tz, place_name, remind_min, created_by)
+    values (c, 'Pizza night', '🍕', now() + interval '3 hours', 'Europe/London', 'Home', 60, t_id('Dad')) returning id into ev;
+  perform t_eq('event: everyone else told once', (select count(*) from notifications where kind = 'event')::int, (select count(*)::int - 1 from circle_members where circle_id = c));
+  perform t_eq('event: not the person adding it', (select count(*)::int from notifications where kind = 'event' and user_id = t_id('Dad')), 0);
+  perform t_eq('event: whoever adds it is going', (select status from event_replies where event_id = ev), 'yes');
+  update events set notes = 'Bring drinks' where id = ev;
+  perform t_eq('event: small edits are quiet', (select count(distinct title)::int from notifications where kind = 'event'), 1);
+  update events set starts_at = now() + interval '2 hours' where id = ev;
+  perform t_eq('event: a new time is announced', (select count(*)::int from notifications where title = 'Event changed') > 0, true);
+
+  delete from notifications;
+  insert into event_replies (event_id, user_id, status) select ev, user_id, 'no' from circle_members where circle_id = c and user_id <> t_id('Dad') limit 1;
+  perform t_eq('reminder: not early', run_events(now() + interval '50 minutes'), 0);
+  perform t_eq('reminder: on time', run_events(now() + interval '61 minutes'), 1);
+  perform t_eq('reminder: once', run_events(now() + interval '62 minutes'), 0);
+  perform t_eq('reminder: not to people who can''t come', (select count(*)::int from notifications where kind = 'event'), (select count(*)::int - 1 from circle_members where circle_id = c));
+
+  delete from notifications;
+  delete from events where id = ev;
+  perform t_eq('event: cancelling is announced', (select count(*)::int from notifications where title = 'Event cancelled') > 0, true);
+
+  -- repeating: same wall-clock time across the clocks going forward, and the 31st stays the 31st
+  insert into events (circle_id, title, starts_at, tz, repeats, created_by) values (c, 'Football', '2027-03-25 18:00+00', 'Europe/London', 'weekly', t_id('Dad')) returning id into ev;
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform run_events('2027-03-25 20:00+00');
+  perform t_eq('repeat: stays while it is on', (select starts_at from events where id = ev), '2027-03-25 18:00+00'::timestamptz);
+  perform run_events('2027-03-26 00:00+00');
+  perform t_eq('repeat: still 18:00 after the clocks change', (select starts_at from events where id = ev), '2027-04-01 17:00+00'::timestamptz);
+  perform t_eq('repeat: everyone answers again', (select count(*)::int from event_replies where event_id = ev), 0);
+  perform t_as(t_id('Dad'));
+  update events set starts_at = '2027-01-31 10:00+00', repeats = 'monthly' where id = ev;
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform run_events('2027-02-01 10:00+00');
+  perform t_eq('repeat: 31st becomes 28 Feb', (select starts_at from events where id = ev), '2027-02-28 10:00+00'::timestamptz);
+  perform run_events('2027-03-01 10:00+00');
+  perform t_eq('repeat: and 31 March again', (select (starts_at at time zone 'Europe/London')::date from events where id = ev), '2027-03-31'::date);
+  perform t_eq('repeat: a long gap lands in the future', (select run_events('2029-08-15 10:00+00')), 0);
+  perform t_eq('repeat: next one', (select (starts_at at time zone 'Europe/London')::date from events where id = ev), '2029-08-31'::date);
+  perform t_as(t_id('Dad'));
+end $$;
+set role authenticated;
+select t_as(t_id('Nob'));
+do $$ begin
+  perform t_eq('photo: strangers can''t see it', (select count(*)::int from profile_photos), 0);
+  perform t_eq('event: strangers can''t see it', (select count(*)::int from events), 0);
+  begin
+    insert into events (circle_id, title, starts_at) values (t_family(), 'Hi', now()); raise exception 'FAIL';
+  exception when insufficient_privilege then perform t_eq('event: strangers can''t add', true, true); end;
+end $$;
+select t_as(t_id('Dad'));
+select t_eq('photo: family can see it', (select count(*)::int from profile_photos), 1);
+do $$ begin
+  update events set series_start = now(); raise exception 'FAIL';
+exception when insufficient_privilege then perform t_eq('event: server columns are locked', true, true); end $$;
+reset role;
+delete from events;
+select t_clear();
+
 -- ---------------------------------------------------------------- 11. leave / delete account
 select t_as(t_id('Ben'));
 select delete_account();

@@ -138,7 +138,7 @@ export default function DayMap() {
               <View style={{ alignItems: 'center', paddingBottom: 28 }}>
                 <Stamp icon={look.icon} text={span(cur)} tone={look.tone} on />
                 <View style={{ height: 4 }} />
-                <Avatar name={m.display_name} color={m.avatar_color} size={36} ring="#fff" />
+                <Avatar id={m.id} name={m.display_name} color={m.avatar_color} size={36} ring="#fff" />
               </View>
             </MapMarker>
           ) : null}

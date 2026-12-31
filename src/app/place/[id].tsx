@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { DraggablePin, FamilyMap, type FamilyMapRef, type LatLng } from '@/components/FamilyMap';
 import { Slider } from '@/components/Slider';
-import { Avatar, Button, Card, Chip, Divider, Field, SectionTitle, type IconName } from '@/components/ui';
+import { Avatar, Button, Card, Chip, Field, SectionTitle, type IconName } from '@/components/ui';
 import { distance, haversine } from '@/lib/format';
 import { errorMessage, supabase } from '@/lib/supabase';
 import { PLACE_ICONS, useColors } from '@/lib/theme';
@@ -267,14 +267,14 @@ export default function PlaceEditor() {
         <SectionTitle>Icon</SectionTitle>
         <View style={styles.icons}>
           {PLACE_ICONS.map((i) => (
-            <Pressable key={i} onPress={() => setIcon(i)} style={[styles.iconBtn, { backgroundColor: icon === i ? c.primary : c.input }]}>
+            <Pressable key={i} onPress={() => setIcon(i)} style={[styles.iconBtn, { backgroundColor: icon === i ? c.primary : c.card }]}>
               <Ionicons name={i as IconName} size={22} color={icon === i ? '#fff' : c.text} />
             </Pressable>
           ))}
         </View>
 
         <View style={styles.zoneHead}>
-          <Text style={[styles.zoneTitle, { color: c.textMuted }]}>ZONE</Text>
+          <Text style={[styles.zoneTitle, { color: c.text }]}>Zone</Text>
           <View style={[styles.zonePill, { backgroundColor: c.primarySoft }]}>
             <Text style={{ color: c.primary, fontWeight: '800', fontSize: 14 }}>{distance(radius)} around the pin</Text>
           </View>
@@ -308,9 +308,9 @@ export default function PlaceEditor() {
                 const p = prefs[m.id];
                 return (
                   <View key={m.id}>
-                    {i > 0 && <Divider />}
+                    
                     <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, gap: 10 }}>
-                      <Avatar name={m.display_name} color={m.avatar_color} size={36} />
+                      <Avatar id={m.id} name={m.display_name} color={m.avatar_color} size={36} />
                       <Text style={{ flex: 1, color: c.text, fontWeight: '600', fontSize: 15 }}>{m.display_name}</Text>
                       <Chip label="Arrives" active={p?.notify_arrive ?? true} onPress={() => setPref(m.id, 'notify_arrive', !(p?.notify_arrive ?? true))} />
                       <Chip label="Leaves" active={p?.notify_leave ?? true} onPress={() => setPref(m.id, 'notify_leave', !(p?.notify_leave ?? true))} />
@@ -329,10 +329,10 @@ export default function PlaceEditor() {
 }
 
 const styles = StyleSheet.create({
-  mapBox: { height: 330 },
+  mapBox: { height: 290 },
   searchBar: {
-    position: 'absolute', top: 12, left: 12, right: 12, height: 46, borderRadius: 14, flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: 12, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, elevation: 4,
+    position: 'absolute', top: 12, left: 12, right: 12, height: 48, borderRadius: 24, flexDirection: 'row', alignItems: 'center',
+    paddingHorizontal: 16, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, elevation: 4,
   },
   hintRow: { position: 'absolute', left: 12, right: 12, bottom: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 10 },
   hint: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 34, borderRadius: 17, elevation: 3, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 4 },
@@ -340,12 +340,12 @@ const styles = StyleSheet.create({
   pinWrap: { alignItems: 'center', width: 44, height: 54 },
   pinHead: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: '#fff' },
   pinTail: { width: 0, height: 0, borderLeftWidth: 7, borderRightWidth: 7, borderTopWidth: 10, borderLeftColor: 'transparent', borderRightColor: 'transparent', marginTop: -2 },
-  addr: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 14, marginBottom: 14 },
-  icons: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 6 },
-  iconBtn: { width: 46, height: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  addr: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: 20, marginBottom: 14 },
+  icons: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10, marginBottom: 6 },
+  iconBtn: { width: '15%', height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
   zoneHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 16, marginBottom: 8, marginHorizontal: 4 },
-  zoneTitle: { fontSize: 13, fontWeight: '700', letterSpacing: 0.6 },
-  zonePill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
-  zoneCard: { borderRadius: 18, paddingHorizontal: 16, paddingVertical: 10 },
+  zoneTitle: { fontSize: 15, fontWeight: '800', marginLeft: 2 },
+  zonePill: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 13 },
+  zoneCard: { borderRadius: 24, paddingHorizontal: 16, paddingVertical: 10 },
   zoneScale: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -4 },
 });

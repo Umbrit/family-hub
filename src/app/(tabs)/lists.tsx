@@ -72,7 +72,6 @@ export default function Lists() {
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <ScreenHeader
         title="Lists"
-        subtitle="Shared with everyone in your circle"
         right={lists.length ? <PillButton icon="add" label="New" tone="solid" onPress={() => setCreating(true)} /> : undefined}
       />
       <FlatList
@@ -147,12 +146,12 @@ export default function Lists() {
 }
 
 const styles = StyleSheet.create({
-  card: { flex: 1, borderRadius: 20, padding: 14, minHeight: 150, maxWidth: '48.5%' },
-  emoji: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+  card: { flex: 1, borderRadius: 24, padding: 16, minHeight: 156, maxWidth: '48.5%' },
+  emoji: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
   title: { fontSize: 16, fontWeight: '800' },
   track: { height: 6, borderRadius: 3, marginTop: 'auto', overflow: 'hidden' },
   fill: { height: 6, borderRadius: 3 },
   emojis: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
-  emojiBtn: { width: 46, height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
-  input: { height: 52, borderRadius: 14, paddingHorizontal: 14, fontSize: 16, marginBottom: 14 },
+  emojiBtn: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
+  input: { height: 54, borderRadius: 27, paddingHorizontal: 18, fontSize: 16, marginBottom: 14 },
 });

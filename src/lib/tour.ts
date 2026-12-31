@@ -29,7 +29,7 @@ export const RELEASES: Release[] = [
     steps: [
       { target: 'person-row', route: () => '/(tabs)', text: 'Hold down on someone’s name to open their profile.' },
       { target: 'member-menu', route: ({ otherMemberId }) => (otherMemberId ? `/member/${otherMemberId}` : '/(tabs)'), text: 'Tap ⋮ and choose Change name, e.g. “Mum”.' },
-      { target: 'settings-location', route: () => '/(tabs)/settings', text: 'Tap here any time to turn location on. No need to dig through phone settings.' },
+      { target: 'settings-location', route: () => '/settings/location', text: 'Tap here any time to turn location on. No need to dig through phone settings.' },
     ],
   },
   {
@@ -129,6 +129,19 @@ export const RELEASES: Release[] = [
       { icon: 'time', text: 'Day map: see where someone went today, with times and a slider' },
     ],
     steps: [{ target: 'day-map', route: ({ otherMemberId }) => (otherMemberId ? `/member/${otherMemberId}` : '/(tabs)'), text: 'Tap See the day, then drag the slider. Tap anything in the list to jump to it.' }],
+  },
+  {
+    id: '2026-12-31-events-photos',
+    title: 'What’s new',
+    points: [
+      { icon: 'person-circle', text: 'Profile photos: add yours and it shows on everyone’s map' },
+      { icon: 'calendar', text: 'Events: plan something once and the whole family sees it, with reminders' },
+      { icon: 'sparkles', text: 'A cleaner, rounder look with less scrolling' },
+    ],
+    steps: [
+      { target: 'open-settings', route: () => '/(tabs)', text: 'Your settings are here now. Tap it, then tap your picture to add a photo.' },
+      { target: 'add-event', route: () => '/(tabs)/events', text: 'Tap Add to plan something. Everyone can say if they’re coming.' },
+    ],
   },
 ];
 

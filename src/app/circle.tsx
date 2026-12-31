@@ -5,7 +5,7 @@ import { Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { CircleBadge, CreateCircleSheet, JoinCircleSheet } from '@/components/CircleMenu';
-import { Avatar, Button, Card, Divider, Row, SectionTitle } from '@/components/ui';
+import { Avatar, Button, Card, Row, SectionTitle } from '@/components/ui';
 import { inviteMessage, useInvite } from '@/lib/invite';
 import { errorMessage, supabase } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
@@ -132,9 +132,9 @@ export default function CircleScreen() {
           const me = m.id === session?.user.id;
           return (
             <View key={m.id}>
-              {i > 0 && <Divider />}
+              
               <View style={styles.member}>
-                <Avatar name={m.display_name} color={m.avatar_color} size={42} />
+                <Avatar id={m.id} name={m.display_name} color={m.avatar_color} size={42} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: c.text, fontSize: 16, fontWeight: '700' }}>
                     {m.display_name}
@@ -183,7 +183,7 @@ export default function CircleScreen() {
       <Card>
         {circles.map((x, i) => (
           <View key={x.id}>
-            {i > 0 && <Divider />}
+            
             <Pressable onPress={() => selectCircle(x.id)} style={({ pressed }) => [styles.member, { opacity: pressed ? 0.6 : 1 }]}>
               <CircleBadge circle={x} size={38} />
               <Text style={{ flex: 1, color: c.text, fontSize: 16, fontWeight: '700' }}>{x.name}</Text>
@@ -191,9 +191,7 @@ export default function CircleScreen() {
             </Pressable>
           </View>
         ))}
-        <Divider />
         <Row icon="add-circle" title="Create a new circle" onPress={() => setSheet('create')} />
-        <Divider />
         <Row icon="keypad" title="Join with a code" onPress={() => setSheet('join')} />
       </Card>
 
@@ -206,15 +204,15 @@ export default function CircleScreen() {
 }
 
 const styles = StyleSheet.create({
-  invite: { borderRadius: 24, padding: 20, alignItems: 'center', marginBottom: 8 },
-  inviteLabel: { color: '#E0E7FF', fontSize: 13, fontWeight: '800', letterSpacing: 0.8, textTransform: 'uppercase' },
+  invite: { borderRadius: 28, padding: 20, alignItems: 'center', marginBottom: 8 },
+  inviteLabel: { color: '#E0E7FF', fontSize: 13, fontWeight: '800',  },
   digits: { flexDirection: 'row', gap: 6, marginTop: 12 },
-  digit: { width: 40, height: 52, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' },
+  digit: { width: 40, height: 52, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' },
   digitText: { color: '#fff', fontSize: 28, fontWeight: '900' },
   valid: { color: '#E0E7FF', fontSize: 13, marginTop: 10, marginBottom: 16 },
-  inviteBtn: { flex: 1, height: 48, borderRadius: 14, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
-  member: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+  inviteBtn: { flex: 1, height: 48, borderRadius: 24, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
+  member: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 9 },
   more: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
-  renameRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 16, paddingLeft: 14, paddingRight: 6, marginBottom: 8 },
-  save: { paddingHorizontal: 14, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  renameRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 25, paddingLeft: 18, paddingRight: 7, marginBottom: 8 },
+  save: { paddingHorizontal: 14, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
 });

@@ -8,12 +8,12 @@ const light = {
   danger: '#EF4444',
   dangerSoft: '#FEE2E2',
   warning: '#F59E0B',
-  bg: '#F6F7FB',
+  bg: '#F4F5FA',
   card: '#FFFFFF',
   text: '#111827',
   textMuted: '#6B7280',
   border: '#E5E7EB',
-  input: '#F3F4F6',
+  input: '#EFF1F6',
   onPrimary: '#FFFFFF',
 };
 
@@ -47,4 +47,4 @@ export const PLACE_ICONS = [
 ] as const;
 export type PlaceIcon = (typeof PLACE_ICONS)[number];
 
-export const radius = { sm: 8, md: 12, lg: 16, xl: 24, pill: 999 };
+export const radius = { sm: 10, md: 18, lg: 24, xl: 28, pill: 999 };

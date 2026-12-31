@@ -3,10 +3,9 @@ import * as Haptics from 'expo-haptics';
 import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
 import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { FlatList, KeyboardAvoidingView, ScrollView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { CheckInModal } from '@/components/SafetySheets';
-import { Avatar, Chip, Empty, IconButton, PillButton, ScreenHeader } from '@/components/ui';
+import { Avatar, Empty, IconButton, ScreenHeader } from '@/components/ui';
 import { TourTarget } from '@/components/Tour';
 import { clockTime, dayLabel } from '@/lib/format';
 import { errorMessage, supabase } from '@/lib/supabase';
@@ -44,7 +43,6 @@ export default function Chat() {
   const [msgs, setMsgs] = useState<Message[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [text, setText] = useState('');
-  const [checkIn, setCheckIn] = useState(false);
   const [more, setMore] = useState(true);
 
   // when you cleared the chat for yourself (older messages stay hidden for you)
@@ -205,31 +203,27 @@ export default function Chat() {
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <ScreenHeader
         title={peerMember ? peerMember.display_name : 'Chat'}
-        subtitle={peerMember ? 'Private chat · only you two can see it' : circle?.name}
+        subtitle={peerMember ? 'Only you two can see this' : undefined}
         right={
           peer ? undefined : (
-            <>
-              <PillButton icon="checkmark-done" label="Check in" onPress={() => setCheckIn(true)} />
-              <IconButton
-                icon="ellipsis-horizontal"
-                label="Chat options"
-                onPress={chatMenu}
-                size={38}
-                background={c.input}
-                color={c.text}
-              />
-            </>
+            <IconButton icon="ellipsis-horizontal" label="Chat options" onPress={chatMenu} size={42} background={c.card} color={c.text} />
           )
         }
       />
       {members.length > 1 && (
         <TourTarget id="chat-people">
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.chats}>
-            <Chip label="Everyone" active={!peer} onPress={() => setPeer(null)} />
+            <Who label="Everyone" on={!peer} onPress={() => setPeer(null)}>
+              <View style={[styles.everyone, { backgroundColor: c.primarySoft }]}>
+                <Ionicons name="people" size={24} color={c.primary} />
+              </View>
+            </Who>
             {members
               .filter((x) => x.id !== me)
               .map((x) => (
-                <Chip key={x.id} label={x.display_name} active={peer === x.id} onPress={() => setPeer(x.id)} />
+                <Who key={x.id} label={x.display_name} on={peer === x.id} onPress={() => setPeer(x.id)}>
+                  <Avatar id={x.id} name={x.display_name} color={x.avatar_color} size={48} />
+                </Who>
               ))}
           </ScrollView>
         </TourTarget>
@@ -297,7 +291,7 @@ export default function Chat() {
                     <Pressable
                       onPress={() => openMap(m)}
                       onLongPress={() => messageMenu(m)}
-                      style={[styles.event, { backgroundColor: c.card, borderColor: tone + '55' }]}
+                      style={[styles.event, { backgroundColor: c.card }]}
                     >
                       <View style={[styles.eventIcon, { backgroundColor: tone + '1A' }]}>
                         <Ionicons name={sos ? 'alert-circle' : 'checkmark-circle'} size={24} color={tone} />
@@ -323,7 +317,7 @@ export default function Chat() {
                     {!mine && (
                       <View style={{ width: 30 }}>
                         {!groupedWithNewer && (
-                          <Avatar name={author?.display_name ?? '?'} color={author?.avatar_color ?? '#999'} size={30} />
+                          <Avatar id={author?.id} name={author?.display_name ?? '?'} color={author?.avatar_color ?? '#999'} size={30} />
                         )}
                       </View>
                     )}
@@ -334,8 +328,8 @@ export default function Chat() {
                         styles.bubble,
                         { opacity: pressed ? 0.85 : 1 },
                         mine
-                          ? { backgroundColor: c.primary, borderBottomRightRadius: groupedWithNewer ? 20 : 6 }
-                          : { backgroundColor: c.card, borderBottomLeftRadius: groupedWithNewer ? 20 : 6 },
+                          ? { backgroundColor: c.primary, borderBottomRightRadius: groupedWithNewer ? 22 : 8 }
+                          : { backgroundColor: c.card, borderBottomLeftRadius: groupedWithNewer ? 22 : 8 },
                       ]}
                     >
                       {!mine && !groupedWithOlder && (
@@ -377,7 +371,7 @@ export default function Chat() {
                     key={q}
                     onPress={() => send(q)}
                     accessibilityLabel={`Send: ${q}`}
-                    style={({ pressed }) => [styles.quick, { backgroundColor: c.card, borderColor: c.border, opacity: pressed ? 0.6 : 1 }]}
+                    style={({ pressed }) => [styles.quick, { backgroundColor: c.card, opacity: pressed ? 0.6 : 1 }]}
                   >
                     <Text style={{ color: c.text, fontSize: 14, fontWeight: '600' }}>{q}</Text>
                   </Pressable>
@@ -385,7 +379,7 @@ export default function Chat() {
               </ScrollView>
             </TourTarget>
           )}
-          <View style={[styles.inputWrap, { backgroundColor: c.card, borderColor: c.border }]}>
+          <View style={[styles.inputWrap, { backgroundColor: c.card }]}>
             <TextInput
               value={text}
               onChangeText={setText}
@@ -406,28 +400,41 @@ export default function Chat() {
           </View>
         </View>
       </KeyboardAvoidingView>
-      <CheckInModal visible={checkIn} circleId={circle?.id ?? null} onClose={() => setCheckIn(false)} />
     </View>
   );
 }
 
+/** a face to tap: who you're chatting with */
+function Who({ label, on, onPress, children }: { label: string; on: boolean; onPress: () => void; children: ReactNode }) {
+  const c = useColors();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }} style={({ pressed }) => [styles.who, { opacity: pressed ? 0.7 : 1 }]}>
+      <View style={{ borderRadius: 30, borderWidth: 3, borderColor: on ? c.primary : 'transparent', padding: 2 }}>{children}</View>
+      <Text style={{ color: on ? c.primary : c.textMuted, fontSize: 12.5, fontWeight: '700' }} numberOfLines={1}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  who: { alignItems: 'center', gap: 3, width: 68 },
+  everyone: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   dayWrap: { alignItems: 'center', marginTop: 16, marginBottom: 4 },
   day: { fontSize: 12, fontWeight: '700', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 10, overflow: 'hidden' },
   system: { textAlign: 'center', fontSize: 13, marginVertical: 8 },
-  event: { flexDirection: 'row', gap: 12, padding: 14, borderRadius: 18, borderWidth: 1, marginTop: 10 },
+  event: { flexDirection: 'row', gap: 12, padding: 14, borderRadius: 24, marginTop: 10 },
   eventIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   msgRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
-  bubble: { maxWidth: '78%', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 9 },
+  bubble: { maxWidth: '78%', borderRadius: 22, paddingHorizontal: 15, paddingVertical: 10 },
   composer: { paddingHorizontal: 12, paddingTop: 6, paddingBottom: 10 },
-  chats: { gap: 8, paddingHorizontal: 16, paddingBottom: 8, alignItems: 'center' },
+  chats: { gap: 2, paddingHorizontal: 10, paddingBottom: 8, alignItems: 'center' },
   quickRow: { gap: 8, paddingBottom: 8 },
-  quick: { paddingHorizontal: 14, height: 36, borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, justifyContent: 'center' },
+  quick: { paddingHorizontal: 14, height: 38, borderRadius: 19, justifyContent: 'center' },
   inputWrap: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    borderRadius: 24,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 26,
     paddingLeft: 16,
     paddingRight: 5,
     paddingVertical: 5,

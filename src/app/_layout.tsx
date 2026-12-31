@@ -22,6 +22,7 @@ import { ui } from '@/lib/ui';
 import { ensureServerConfig, isBaked } from '@/lib/supabase';
 import { useColors } from '@/lib/theme';
 import { AuthProvider, useAuth } from '@/state/auth';
+import { EventsProvider } from '@/state/events';
 import { FamilyProvider, useFamily } from '@/state/family';
 import { usePermissionsDone } from '@/state/onboarding';
 
@@ -75,7 +76,9 @@ export default function RootLayout() {
       ) : (
         <AuthProvider key={epoch}>
           <FamilyProvider>
-            <Gate />
+            <EventsProvider>
+              <Gate />
+            </EventsProvider>
           </FamilyProvider>
         </AuthProvider>
       )}
@@ -143,6 +146,7 @@ function Gate() {
       if (kind === 'chat' && d.private === true && typeof d.user_id === 'string') router.navigate({ pathname: '/(tabs)/chat', params: { with: d.user_id, t: String(Date.now()) } });
       else if (kind === 'chat' || kind === 'checkin') router.navigate('/(tabs)/chat');
       else if (kind === 'support' && d.feedback_id != null) router.push({ pathname: '/report/[id]', params: { id: String(d.feedback_id) } });
+      else if (kind === 'event' && typeof d.event_id === 'string') router.push({ pathname: '/event/[id]', params: { id: d.event_id } });
       else if (kind === 'ping') router.push({ pathname: '/(tabs)', params: { checkin: '1' } });
       else if (typeof d.user_id === 'string') router.push({ pathname: '/member/[id]', params: { id: d.user_id } });
       else if (kind === 'place') router.push('/activity');
@@ -212,6 +216,10 @@ function Gate() {
           <Stack.Screen name="history/[id]" options={{ title: '' }} />
           <Stack.Screen name="place/[id]" options={{ title: 'Place' }} />
           <Stack.Screen name="list/[id]" options={{ title: 'List' }} />
+          <Stack.Screen name="event/[id]" options={{ title: '' }} />
+          <Stack.Screen name="event/edit" options={{ title: 'Event' }} />
+          <Stack.Screen name="settings/index" options={{ title: 'Settings' }} />
+          <Stack.Screen name="settings/[section]" options={{ title: '' }} />
           <Stack.Screen name="activity" options={{ title: 'Activity' }} />
           <Stack.Screen name="circle" options={{ title: 'Circle' }} />
           <Stack.Screen name="profile" options={{ title: 'Your profile' }} />

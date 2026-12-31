@@ -18,7 +18,6 @@ export default function Places() {
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <ScreenHeader
         title="Places"
-        subtitle={places.length ? `${places.length} ${places.length === 1 ? 'place' : 'places'}` : undefined}
         right={places.length ? <PillButton icon="add" label="Add" tone="solid" onPress={newPlace} /> : undefined}
       />
       <FlatList
@@ -50,14 +49,14 @@ export default function Places() {
                   {p.name}
                 </Text>
                 <Text style={{ color: c.textMuted, fontSize: 13, marginTop: 2 }} numberOfLines={1}>
-                  {[p.address, `${distance(p.radius)} zone`].filter(Boolean).join(' · ')}
+                  {p.address || `${distance(p.radius)} zone`}
                 </Text>
                 {here.length > 0 && (
                   <View style={styles.hereRow}>
                     <View style={{ flexDirection: 'row' }}>
                       {here.slice(0, 4).map((m, i) => (
                         <View key={m.id} style={{ marginLeft: i ? -8 : 0 }}>
-                          <Avatar name={m.display_name} color={m.avatar_color} size={24} ring={c.card} />
+                          <Avatar id={m.id} name={m.display_name} color={m.avatar_color} size={24} ring={c.card} />
                         </View>
                       ))}
                     </View>
@@ -71,25 +70,14 @@ export default function Places() {
             </Pressable>
           );
         }}
-        ListFooterComponent={
-          places.length > 0 ? (
-            <View style={[styles.note, { backgroundColor: c.primarySoft }]}>
-              <Ionicons name="sparkles" size={18} color={c.primary} />
-              <Text style={{ color: c.text, flex: 1, fontSize: 13.5, lineHeight: 19 }}>
-                Smart alerts: people who arrive or leave together are never told about each other.
-              </Text>
-            </View>
-          ) : undefined
-        }
       />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, borderRadius: 20, marginBottom: 10 },
-  icon: { width: 48, height: 48, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  card: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, borderRadius: 24, marginBottom: 10 },
+  icon: { width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center' },
   name: { fontSize: 17, fontWeight: '700' },
   hereRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
-  note: { flexDirection: 'row', gap: 10, alignItems: 'center', padding: 14, borderRadius: 16, marginTop: 6 },
 });

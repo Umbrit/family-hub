@@ -3,14 +3,12 @@ import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { inviteMessage, joinWithCode } from '@/lib/invite';
 import { errorMessage, supabase } from '@/lib/supabase';
 import { AVATAR_COLORS, useColors } from '@/lib/theme';
 import type { Circle } from '@/lib/types';
 import { ui } from '@/lib/ui';
 import { useFamily } from '@/state/family';
-import { Dropdown } from './Dropdown';
 import { Sheet } from './Sheet';
 import { Button, CodeInput, Field, type IconName } from './ui';
 
@@ -22,16 +20,15 @@ export function circleColor(id: string) {
 
 export function CircleBadge({ circle, size = 36 }: { circle: Pick<Circle, 'id' | 'name'>; size?: number }) {
   return (
-    <View style={{ width: size, height: size, borderRadius: size * 0.32, backgroundColor: circleColor(circle.id), alignItems: 'center', justifyContent: 'center' }}>
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: circleColor(circle.id), alignItems: 'center', justifyContent: 'center' }}>
       <Text style={{ color: '#fff', fontWeight: '800', fontSize: size * 0.42 }}>{circle.name.trim()[0]?.toUpperCase() ?? '?'}</Text>
     </View>
   );
 }
 
-/** Dropdown under the circle name on the map: switch, invite, create, join. */
+/** Opens from the circle name on the map: switch, invite, create, join. */
 export function CircleMenu({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const c = useColors();
-  const insets = useSafeAreaInsets();
   const { circles, circle, selectCircle } = useFamily();
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [sheet, setSheet] = useState<'create' | 'join' | null>(null);
@@ -69,13 +66,12 @@ export function CircleMenu({ visible, onClose }: { visible: boolean; onClose: ()
 
   const open = (s: 'create' | 'join') => {
     onClose();
-    setTimeout(() => setSheet(s), 180);
+    setTimeout(() => setSheet(s), 220);
   };
 
   return (
     <>
-      <Dropdown visible={visible} onClose={onClose} position={{ top: insets.top + 62, left: 16 }} width={300}>
-        <Text style={[styles.label, { color: c.textMuted }]}>Your circles</Text>
+      <Sheet visible={visible} onClose={onClose} title="Your circles">
         {circles.map((x) => {
           const active = x.id === circle?.id;
           return (
@@ -97,20 +93,20 @@ export function CircleMenu({ visible, onClose }: { visible: boolean; onClose: ()
             </Pressable>
           );
         })}
-        <View style={[styles.sep, { backgroundColor: c.border }]} />
-        <MenuItem icon="person-add" label={`Invite to ${circle?.name ?? 'circle'}`} onPress={invite} />
-        <MenuItem icon="add-circle" label="Create a new circle" onPress={() => open('create')} />
-        <MenuItem icon="keypad" label="Join with a code" onPress={() => open('join')} />
-        <MenuItem
-          icon="settings-sharp"
-          label="Circle settings"
-          onPress={() => {
-            onClose();
-            router.push('/circle');
-          }}
-        />
-        <View style={{ height: 6 }} />
-      </Dropdown>
+        <View style={styles.actions}>
+          <MenuItem icon="person-add" label="Invite" onPress={invite} />
+          <MenuItem icon="add" label="New circle" onPress={() => open('create')} />
+          <MenuItem icon="keypad" label="Join" onPress={() => open('join')} />
+          <MenuItem
+            icon="settings-sharp"
+            label="Manage"
+            onPress={() => {
+              onClose();
+              router.push('/circle');
+            }}
+          />
+        </View>
+      </Sheet>
       <CreateCircleSheet visible={sheet === 'create'} onClose={() => setSheet(null)} />
       <JoinCircleSheet visible={sheet === 'join'} onClose={() => setSheet(null)} />
     </>
@@ -120,9 +116,11 @@ export function CircleMenu({ visible, onClose }: { visible: boolean; onClose: ()
 function MenuItem({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
   const c = useColors();
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.item, { backgroundColor: pressed ? c.input : 'transparent' }]}>
-      <Ionicons name={icon} size={20} color={c.primary} style={{ width: 24 }} />
-      <Text style={{ color: c.text, fontSize: 15, fontWeight: '600', flex: 1 }} numberOfLines={1}>
+    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [styles.item, { opacity: pressed ? 0.6 : 1 }]}>
+      <View style={[styles.itemIcon, { backgroundColor: c.primarySoft }]}>
+        <Ionicons name={icon} size={22} color={c.primary} />
+      </View>
+      <Text style={{ color: c.text, fontSize: 13, fontWeight: '700' }} numberOfLines={1}>
         {label}
       </Text>
     </Pressable>
@@ -181,9 +179,9 @@ export function JoinCircleSheet({ visible, onClose }: { visible: boolean; onClos
 }
 
 const styles = StyleSheet.create({
-  label: { fontSize: 12, fontWeight: '800', letterSpacing: 0.6, textTransform: 'uppercase', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 6 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 8, paddingHorizontal: 8, paddingVertical: 8, borderRadius: 14 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, marginBottom: 4, borderRadius: 22 },
   name: { fontSize: 16, fontWeight: '700' },
-  sep: { height: StyleSheet.hairlineWidth, marginVertical: 6, marginHorizontal: 16 },
-  item: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 8, paddingHorizontal: 10, height: 44, borderRadius: 12 },
+  actions: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 16 },
+  item: { alignItems: 'center', gap: 6, flex: 1 },
+  itemIcon: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center' },
 });

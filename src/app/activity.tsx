@@ -22,6 +22,7 @@ const KIND: Record<string, { icon: IconName; tone: (c: Colors) => string }> = {
   eta: { icon: 'flag', tone: (c) => c.accent },
   flight: { icon: 'airplane', tone: (c) => c.primary },
   no_show: { icon: 'alarm', tone: (c) => c.warning },
+  event: { icon: 'calendar', tone: (c) => c.primary },
   inactive: { icon: 'hourglass', tone: (c) => c.warning },
 };
 
@@ -64,6 +65,7 @@ export default function Activity() {
     if (n.kind === 'chat' && n.data.private === true && uid) router.navigate({ pathname: '/(tabs)/chat', params: { with: uid, t: nonce() } });
     else if (n.kind === 'chat' || n.kind === 'checkin') router.navigate('/(tabs)/chat');
     else if (n.kind === 'support' && n.data.feedback_id != null) router.push({ pathname: '/report/[id]', params: { id: String(n.data.feedback_id) } });
+    else if (n.kind === 'event' && typeof n.data.event_id === 'string') router.push({ pathname: '/event/[id]', params: { id: n.data.event_id } });
     else if (uid) router.push({ pathname: '/member/[id]', params: { id: uid } });
     else if (users?.[0]) router.push({ pathname: '/member/[id]', params: { id: users[0] } });
   };

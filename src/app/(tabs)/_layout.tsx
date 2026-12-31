@@ -23,16 +23,16 @@ export default function TabsLayout() {
         headerShown: false,
         tabBarActiveTintColor: c.primary,
         tabBarInactiveTintColor: c.textMuted,
-        tabBarStyle: { backgroundColor: c.card, borderTopColor: c.border, height: 58 + bottom, paddingTop: 6, paddingBottom: bottom },
+        tabBarStyle: { backgroundColor: c.card, borderTopWidth: 0, elevation: 0, height: 58 + bottom, paddingTop: 6, paddingBottom: bottom },
         tabBarLabelStyle: { fontSize: 11.5, fontWeight: '700', marginBottom: 2 },
         sceneStyle: { backgroundColor: c.bg },
       }}
     >
       <Tabs.Screen name="index" options={{ title: 'Map', tabBarLabel: 'Map', tabBarIcon: icon('map', 'map-outline') }} />
-      <Tabs.Screen name="places" options={{ title: 'Places', tabBarLabel: 'Places', tabBarIcon: icon('location', 'location-outline') }} />
+      <Tabs.Screen name="events" options={{ title: 'Events', tabBarLabel: 'Events', tabBarIcon: icon('calendar', 'calendar-outline') }} />
       <Tabs.Screen name="chat" options={{ title: 'Chat', tabBarLabel: 'Chat', tabBarIcon: icon('chatbubbles', 'chatbubbles-outline') }} />
       <Tabs.Screen name="lists" options={{ title: 'Lists', tabBarLabel: 'Lists', tabBarIcon: icon('checkbox', 'checkbox-outline') }} />
-      <Tabs.Screen name="settings" options={{ title: 'Settings', tabBarLabel: 'Settings', tabBarIcon: icon('settings', 'settings-outline') }} />
+      <Tabs.Screen name="places" options={{ title: 'Places', tabBarLabel: 'Places', tabBarIcon: icon('location', 'location-outline') }} />
     </Tabs>
   );
 }

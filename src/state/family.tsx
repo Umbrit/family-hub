@@ -4,6 +4,7 @@ import { useEtaEngine } from '@/lib/eta';
 import { supabase } from '@/lib/supabase';
 import type { Circle, CircleMember, Member, MemberLocation, Place, Profile } from '@/lib/types';
 import { useAuth } from './auth';
+import { syncPhotos } from '@/lib/photos';
 import { liveChannel } from '@/lib/realtime';
 
 const ACTIVE_KEY = 'fh.activeCircle';
@@ -119,6 +120,10 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     loadCircleData(activeId);
   }, [activeId, loadCircleData]);
+
+  useEffect(() => {
+    syncPhotos(Object.values(profiles));
+  }, [profiles]);
 
   // live updates
   useEffect(() => {

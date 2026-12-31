@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/lib/theme';
+import { OnCard } from './ui';
 
 /** Bottom sheet: slides up, drag the handle down (or tap outside) to close. */
 export function Sheet({
@@ -80,7 +81,7 @@ export function Sheet({
             {!!title && <Text style={[styles.title, { color: c.text }]}>{title}</Text>}
             {!!subtitle && <Text style={[styles.subtitle, { color: c.textMuted }]}>{subtitle}</Text>}
           </View>
-          {children}
+          <OnCard.Provider value={true}>{children}</OnCard.Provider>
         </Animated.View>
       </KeyboardAvoidingView>
     </Modal>

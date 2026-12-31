@@ -2,6 +2,8 @@ export type Profile = {
   id: string;
   display_name: string;
   avatar_color: string;
+  /** when their photo last changed; null = no photo */
+  photo_at?: string | null;
   sharing_paused: boolean;
   notify_low_battery: boolean;
   notify_chat: boolean;
